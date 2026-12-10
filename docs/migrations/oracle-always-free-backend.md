@@ -9,7 +9,7 @@ Always Free resources continue after the 30-day promotional credit ends, provide
 Important limitations:
 - A1 capacity may be unavailable in the selected home region.
 - Oracle may reclaim an Always Free compute instance if it is considered idle. Its published idle test is a 7-day period in which CPU 95th-percentile use, network use, and (for A1) memory use are each below 20%. Oracle also says accounts left idle for 30 days or more may be treated as abandoned and become eligible for suspension or termination.
-- This is self-managed hosting. The owner is responsible for Linux updates, firewall rules, SSH security, Docker updates, backups, and monitoring.
+- Always Free does not include an uptime SLA or paid support. This is self-managed hosting. The owner is responsible for Linux updates, firewall rules, SSH security, Docker updates, backups, and monitoring.
 - A free VM is not a promise of unlimited uptime or a substitute for backups.
 
 ## Why it fits this backend
@@ -36,7 +36,7 @@ Configuration lives in `deploy/oracle/`:
 
 1. Create or sign in to an Oracle Cloud Free Tier account: https://www.oracle.com/cloud/free/
 2. Choose the home region carefully. Always Free A1 compute must be created in the tenancy's home region.
-3. Create an Ubuntu 24.04 ARM64 VM using the VM.Standard.A1.Flex shape. Keep the total allocation at or below **2 OCPUs and 12 GB RAM**. Choose the default 50 GB boot volume. Oracle currently includes 200 GB total boot/block storage in the home region; keep the total across all volumes and backups inside the published Always Free limits. Confirm the console labels the compute and storage as **Always Free eligible** before creating it.
+3. Create an Ubuntu 24.04 ARM64 VM using the VM.Standard.A1.Flex shape. Keep the total allocation at or below **2 OCPUs and 12 GB RAM**. The minimum boot volume is 47 GB. Oracle currently includes 200 GB total boot/block storage in the home region; keep the total across all volumes and backups inside the published Always Free limits. Confirm the console labels the compute and storage as **Always Free eligible** before creating it.
 4. Assign a public IPv4 address and add your own SSH public key. Do not enable password-based SSH.
 5. In the VM's Network Security Group or subnet security list, allow inbound TCP 22 from your trusted IP, and TCP 80/443 for the web service. Do not expose port 3311 publicly.
 6. Add an A record for `alpha-staging.oliskey.com` pointing to the VM's public IPv4 address. Leave the existing production hostname unchanged.

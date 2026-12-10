@@ -16,6 +16,7 @@ export default function VerifyEmail() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
+  const [verified, setVerified] = useState(false);
 
   const verify = async () => {
     if (!email) return setError('Go back and enter your email address.');
@@ -23,10 +24,15 @@ export default function VerifyEmail() {
     setBusy(true); setError('');
     try {
       const neon = await neonVerifyEmailOtp(email, code);
-      const session = await api<{ token: string }>('/auth/neon/session', {
+      const session = await api<{ token?: string; mfaRequired?: boolean }>('/auth/neon/session', {
         method: 'POST',
         body: { accessToken: neon.jwt, inviteCode: invite || undefined },
       });
+      if (session.mfaRequired) {
+        setVerified(true);
+        return;
+      }
+      if (!session.token) throw new Error('Email verified, but the app session was not created. Sign in again.');
       await setSession(session.token);
       router.replace('/');
     } catch (e) {
@@ -48,6 +54,13 @@ export default function VerifyEmail() {
     <AuthShell title="Verify your email" subtitle={email ? `Enter the 6-digit code we sent to ${email}.` : 'Enter the 6-digit code sent to your email.'} onBack={() => router.back()}>
       {error ? <AuthError>{error}</AuthError> : null}
       {sent ? <Txt style={{ color: '#16A34A', fontSize: 13, lineHeight: 19 }}>We sent you a new code. Check your inbox and spam folder.</Txt> : null}
+      {verified ? (
+        <>
+          <Txt style={{ color: '#9CA3AF', fontSize: 14, lineHeight: 21 }}>Your email is verified. Sign in again to complete your admin two-step check.</Txt>
+          <Button label="Continue to sign in" height={54} onPress={() => router.replace({ pathname: '/login', params: { email } })} />
+        </>
+      ) : (
+      <>
       <AuthField
         label="6-digit code"
         value={code}
@@ -61,6 +74,8 @@ export default function VerifyEmail() {
       />
       <Button label="Verify email" height={54} onPress={verify} loading={busy} />
       <QuietButton label="Send a new code" onPress={resend} />
+      </>
+      )}
     </AuthShell>
   );
 }

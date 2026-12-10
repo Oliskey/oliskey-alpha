@@ -53,3 +53,21 @@
 - Google OAuth credentials must be entered directly into Neon securely, never pasted into chat.
 - Production SMTP must be configured before relying on password-reset emails at scale.
 - Final frontend auth entry points and deployment settings still need repo inspection.
+
+
+## Additional staging inspection (2026-12-10)
+- The clean branch is ready and currently contains only the managed `neon_auth` schema; the application schemas have not been imported. No application data has been copied.
+- Managed Auth currently has email/password enabled, signup allowed, email verification off, shared Neon email sender, and a Google provider placeholder with no client credentials. Trusted origins are empty; localhost is allowed. Do not add production origins to this test branch.
+- The current app's mobile/web auth context stores the backend-issued app JWT. Google callback currently expects a Supabase access token in the URL fragment; the frontend must be changed to use the Neon Managed Auth browser flow and pass a valid Neon session/token to the backend.
+- The current backend auth routes query `auth.users` for email/password metadata and use Supabase REST for signup, login, OAuth, password changes, and recovery. Those paths all need replacing; a database URL swap is not sufficient.
+- The app uses UUID user IDs in its profile and trading ownership model, while Managed Better Auth's user IDs are provider-generated strings. Do not assume they can be forced to match. Preferred safe compatibility design to validate: keep the existing UUID as the stable app-person ID, add a private mapping from that UUID to the Neon Auth user ID, and issue the existing app JWT only after the backend verifies a real Neon Auth session and resolves that mapping. This avoids changing the owner UUID on every ledger/trade row. Never let a client supply either ID as proof of identity.
+- The app has an AES-256-GCM exchange-credential vault in `backend/src/trading/vault.js`; the key material is held in backend environment secrets, not Supabase Vault. Keep the original encryption keys unchanged during migration and verify decrypt/re-encrypt tests before any hosting move.
+- The long-running server also serves the exported app, runs price/settlement/trading/Intel jobs and WebSockets. Backend hosting must support a persistent Node process and WebSockets; a request-only/serverless deployment is unsuitable without a deliberate redesign.
+- The clean Neon branch currently has no app tables, policies, or app functions. This is expected before the import; do not treat it as a completed migration.
+
+## Revised implementation order
+1. Complete the source-side function/trigger/view/extension audit, including any real Supabase Vault dependencies. The failed audit must be corrected by filtering `pg_proc.prokind = 'f'` before calling `pg_get_functiondef`.
+2. Produce a restore plan that excludes Supabase-managed Auth objects, preserves app schemas and data, and handles the stable UUID-to-Neon-user mapping without writing into `neon_auth`.
+3. Build and test a Neon Auth adapter plus frontend sign-in/recovery flow on this branch. Do not accept an email/password or Google identity until the Neon Auth session is verified server-side.
+4. Restore into this clean branch, rebuild secure identity context and all RLS rules, then compare every table and validate constraints/functions/triggers.
+5. Run the full backend and app test suite against staging. Keep production on Supabase until all gates pass.

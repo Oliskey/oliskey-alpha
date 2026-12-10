@@ -36,10 +36,15 @@ fi
 export NEON_DATABASE_URL
 trap 'unset NEON_DATABASE_URL' EXIT
 
-case "$NEON_DATABASE_URL" in
-  *"$STAGING_ENDPOINT"*) ;;
-  *) echo "Wrong Neon endpoint. This script only accepts the clean staging endpoint."; exit 1 ;;
-esac
+# Parse and display only the hostname; never print credentials or the full URL.
+DB_HOST="$(printf '%s' "$NEON_DATABASE_URL" | sed -E 's#^[^@]*@([^:/?]+).*#\\1#')"
+if [[ "$DB_HOST" != *"$STAGING_ENDPOINT"* ]]; then
+  echo "Wrong Neon endpoint."
+  echo "Detected server hostname: $DB_HOST"
+  echo "Expected hostname to contain: $STAGING_ENDPOINT"
+  echo "No database changes were made."
+  exit 1
+fi
 case "$NEON_DATABASE_URL" in
   *"sslmode=require"*) ;;
   *) echo "Connection string must include sslmode=require."; exit 1 ;;

@@ -72,6 +72,7 @@ jobs:
           path: |
             npm-ci.log
             typecheck.log
+            app/typecheck.log
             server.log
           if-no-files-found: ignore
 

@@ -117,3 +117,21 @@ The final SQL and adapter must be tested against Neon Auth's actual session-toke
 - Frontend still uses the Supabase-era auth screens and Google callback. Do not set `AUTH_PROVIDER=neon` or point production at this adapter yet.
 - Neon clean-branch verification after these commits: `auth.users = 0`, `app_private.neon_auth_identity = 0`, and `neon_auth.user = 0`. This confirms no legacy users or production data have been imported and no production cutover has occurred.
 - GitHub Actions currently reports failed CI runs on the migration branch. The connected GitHub log endpoint did not return the job logs, so the cause is not yet established; do not mark this adapter test suite as passing until the run is diagnosed and rerun successfully.
+
+
+## Live source database audit completed (2026-12-10)
+The source Supabase project was queried read-only and is healthy (PostgreSQL 17.11). The earlier function audit error is resolved by filtering `pg_proc.prokind = 'f'` before calling `pg_get_functiondef`.
+
+- **Application functions:** 19 in `public` (all SECURITY DEFINER) and 5 in `trading` (not SECURITY DEFINER). The 19 public functions are granted to `service_role` only, except the RLS event-trigger helper `public.rls_auto_enable()`, which has EXECUTE granted to all three API roles. Keep app RPC execution restricted to the backend/service role on Neon.
+- **RLS:** 31 policies total: 18 in `public`, 13 in `trading`, none in `intel`. All 59 application tables inspected in `public`, `trading`, and `intel` have RLS enabled. The `intel` tables have no user policies and must remain backend-only; do not add broad client grants.
+- **Views:** no application views or materialized views were found in the app schemas.
+- **App triggers:** the `auth.users` insert trigger `on_auth_user_created` calls `public.handle_new_user()`. The trading schema has append-only triggers, deferred ledger-balance validation, admin-approval history, and live-trading safety guards. Preserve all of them.
+- **Supabase infrastructure triggers:** storage and PostgREST/GraphQL/cron/net event triggers belong to Supabase infrastructure and should not be copied as application objects. The `ensure_rls` event trigger calls `public.rls_auto_enable()`; Neon should use explicit RLS enablement in reviewed migrations instead.
+- **Vault:** `vault.secrets` contains zero rows. No application function references `vault.*`, `vault.secrets`, `vault.decrypted_secrets`, or `pgsodium`. The installed `supabase_vault` extension can be excluded from the Neon migration.
+- **Extensions:** source has `pgcrypto`, `uuid-ossp`, and `pg_stat_statements` plus Supabase-only `supabase_vault` and core `plpgsql`. Keep only extensions required by app schema/functions and available on Neon; do not restore Supabase platform extensions.
+- **Auth function dependencies:** only `public.close_account(uuid)` directly writes to `auth.users`; it must be rewritten so account closure never writes to Managed Better Auth tables. The user-creation trigger must be replaced with a backend-owned transaction that creates the app identity/profile/accounts/ledger/tasks after verified Neon signup.
+- **Event trigger helper:** `public.rls_auto_enable()` is a SECURITY DEFINER event-trigger function with a `pg_catalog` search path. It is a Supabase schema-guard helper, not an app API. Do not copy it or the Supabase event trigger; explicitly enable RLS on every restored app table.
+- **RLS compatibility:** the 31 policies rely on `auth.uid()`. The Neon branch's app-owned compatibility function must continue resolving a verified Neon subject through `app_private.neon_auth_identity`, while app-issued JWTs may continue using the stable app UUID subject. Recreate and test all 31 policies before exposing the database.
+
+## Corrected source audit result
+The earlier audit blocker is closed. Remaining database blocker is transferring the 11 MB custom-format dump from the owner's phone to the isolated Neon staging branch. Direct read-only Supabase inspection is now available and has been used for the function, trigger, RLS, view, extension, and Vault inventory; it does not replace the archive needed for a full-fidelity bulk restore.

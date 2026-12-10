@@ -236,3 +236,10 @@ Neon Managed Auth user IDs are UUIDs, just like the legacy OLISKEY IDs. The firs
 ## CI runner status — 2026-12-10
 
 The latest CI run (`48464152293`) marks both `test` and `intel` as failed, but the GitHub Actions Jobs API reports `runner_id=0`, an empty runner name, and an empty steps array for both jobs. The jobs start and finish immediately and have no downloadable logs or artifacts. This means the workflow did not reach its first step; it is not evidence that the application tests themselves failed. The workflow now has the corrected working directories and restore-script syntax check, but it still needs a real runner execution before the tests can be marked passed.
+
+
+## Restore-runner safety notes
+
+- The restore runner imports the verified archive into the clean branch only. It never uses `--clean`, never drops existing objects, and rejects any endpoint other than the known staging endpoint.
+- The identity bootstrap migration `001_identity_compat.sql` drops and recreates the compatibility table; it must never be rerun after data import. The restore runner deliberately does not execute it.
+- The runner checks financial totals and stable/core table counts strictly. It reports live drift separately for the high-churn Intel, quote-tick, notification and signal tables; those are still imported from the archive, but a final sync is required before production cutover if their live counts changed after the phone backup.

@@ -22,7 +22,7 @@ export default function Login() {
       const r = await signIn(email.trim(), password);
       if (r.mfaTicket) setTicket(r.mfaTicket);
     } catch (e) {
-      const err = e as { message?: string; code?: string };
+      const err = e as { message?: string; code?: string; status?: number };
       if (String(err.code ?? '').toLowerCase().includes('email_not_verified') || /email.*not verified/i.test(err.message ?? '')) {
         try {
           await neonSendVerificationOtp(email.trim());

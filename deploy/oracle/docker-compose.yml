@@ -1,0 +1,62 @@
+services:
+  alpha:
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    init: true
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      PORT: "3311"
+      TRUST_PROXY: "1"
+      LOCALAPPDATA: /data
+      PRICE_SNAPSHOT: /data/prices.bin
+      SPOT_KILL_SWITCH: /data/spot-kill-switch.json
+      INTEL_PYTHON: /usr/local/bin/python
+      PYTHONUNBUFFERED: "1"
+    expose:
+      - "3311"
+    volumes:
+      - alpha-data:/data
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3311/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+      interval: 30s
+      timeout: 8s
+      retries: 5
+      start_period: 120s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      alpha:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  alpha-data:
+  caddy-data:
+  caddy-config:

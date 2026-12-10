@@ -128,11 +128,13 @@ select
  (select count(*) from pg_type t join pg_namespace n on n.oid=t.typnamespace where n.nspname in ('public','trading','intel') and t.typtype='e'),
  (select count(*) from auth.users),
  (select count(*) from public.profiles),
- (select count(*) from public.profiles where deleted_at is not null);
+ (select count(*) from public.profiles where deleted_at is not null),
+ (select count(*) from public.profiles where is_admin),
+ (select count(*) from public.profiles where active_account_id is not null);
 ")"
-IFS='|' read -r APP_TABLES FK_TOTAL FK_AUTH POLICY_COUNT RLS_TABLES FUNCTION_COUNT TRIGGER_COUNT ENUM_COUNT USER_COUNT PROFILE_COUNT DELETED_COUNT <<< "$STRUCTURE"
-echo "Tables=$APP_TABLES FKs=$FK_TOTAL (auth.users=$FK_AUTH) policies=$POLICY_COUNT RLS tables=$RLS_TABLES functions=$FUNCTION_COUNT triggers=$TRIGGER_COUNT enums=$ENUM_COUNT users=$USER_COUNT profiles=$PROFILE_COUNT deleted_profiles=$DELETED_COUNT"
-if [[ "$APP_TABLES" != "70" || "$FK_TOTAL" != "70" || "$FK_AUTH" != "19" || "$POLICY_COUNT" != "31" || "$RLS_TABLES" != "70" || "$FUNCTION_COUNT" != "22" || "$TRIGGER_COUNT" != "16" || "$ENUM_COUNT" != "13" || "$USER_COUNT" != "15" || "$PROFILE_COUNT" != "15" || "$DELETED_COUNT" != "6" ]]; then
+IFS='|' read -r APP_TABLES FK_TOTAL FK_AUTH POLICY_COUNT RLS_TABLES FUNCTION_COUNT TRIGGER_COUNT ENUM_COUNT USER_COUNT PROFILE_COUNT DELETED_COUNT ADMIN_COUNT ACTIVE_ACCOUNT_SET <<< "$STRUCTURE"
+echo "Tables=$APP_TABLES FKs=$FK_TOTAL (auth.users=$FK_AUTH) policies=$POLICY_COUNT RLS tables=$RLS_TABLES functions=$FUNCTION_COUNT triggers=$TRIGGER_COUNT enums=$ENUM_COUNT users=$USER_COUNT profiles=$PROFILE_COUNT deleted_profiles=$DELETED_COUNT admins=$ADMIN_COUNT active_accounts=$ACTIVE_ACCOUNT_SET"
+if [[ "$APP_TABLES" != "70" || "$FK_TOTAL" != "70" || "$FK_AUTH" != "19" || "$POLICY_COUNT" != "31" || "$RLS_TABLES" != "70" || "$FUNCTION_COUNT" != "22" || "$TRIGGER_COUNT" != "16" || "$ENUM_COUNT" != "13" || "$USER_COUNT" != "15" || "$PROFILE_COUNT" != "15" || "$DELETED_COUNT" != "6" || "$ADMIN_COUNT" != "0" || "$ACTIVE_ACCOUNT_SET" != "15" ]]; then
   echo "STRUCTURE CHECK FAILED. Do not switch production or rerun this script."
   exit 2
 fi

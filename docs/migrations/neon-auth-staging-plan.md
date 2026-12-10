@@ -104,3 +104,16 @@ The final SQL and adapter must be tested against Neon Auth's actual session-toke
 - Ran a temporary identity-map test using a fake test identity inside a SQL block; mapping and role claims passed, and the temporary rows were deleted in the same block.
 - Verified that an anonymous request context returns NULL for `auth.uid()` and an empty JWT object. No application users or trading data have been inserted yet.
 - The compatibility layer does not insert, update, or delete any managed `neon_auth` records.
+
+
+## Neon auth adapter implementation (2026-12-10)
+- Added `backend/src/neonAuth.js` on the migration branch.
+- It verifies Neon Managed Auth access tokens using the configured JWKS, issuer, EdDSA algorithm, and required claims. It rejects non-authenticated roles and malformed email claims.
+- It checks the subject against the read-only `neon_auth.user` record and requires `emailVerified = true`.
+- On first verified sign-in, it links the Neon subject to the imported legacy OLISKEY UUID using exact email matching and a transaction. The client cannot provide the app UUID. Unique mapping conflicts fail closed.
+- Added `POST /auth/neon/session`, which exchanges a verified Neon token for the existing OLISKEY app session and preserves the current admin TOTP step.
+- Added a local-JWKS test for valid, malformed, wrong-role, and malformed-email tokens.
+- This adapter intentionally does not provision brand-new app accounts yet. Signup must also create the profile, demo/NGN/USDT accounts, signup ledger transaction, and active user tasks; that will be implemented after the source schema and trigger audit are available.
+- Frontend still uses the Supabase-era auth screens and Google callback. Do not set `AUTH_PROVIDER=neon` or point production at this adapter yet.
+- Neon clean-branch verification after these commits: `auth.users = 0`, `app_private.neon_auth_identity = 0`, and `neon_auth.user = 0`. This confirms no legacy users or production data have been imported and no production cutover has occurred.
+- GitHub Actions currently reports failed CI runs on the migration branch. The connected GitHub log endpoint did not return the job logs, so the cause is not yet established; do not mark this adapter test suite as passing until the run is diagnosed and rerun successfully.

@@ -180,3 +180,9 @@ Neon Managed Auth user IDs are UUIDs, just like the legacy OLISKEY IDs. The firs
 - Password reset now uses Managed Better Auth's Email OTP endpoints (`/email-otp/request-password-reset` and `/email-otp/reset-password`) instead of reset links. This works with the staging shared Neon email sender and avoids requiring a custom SMTP provider just to test reset.
 - Enabled `revoke_sessions_on_password_reset` and `send_verification_email_on_sign_in` on the clean staging branch.
 - Neon documentation confirms Email OTP supports email verification and password reset using the shared Managed Auth email delivery; production still needs a dedicated SMTP provider. <https://neon.com/docs/auth/guides/plugins/email-otp>
+
+
+## Persistent-host readiness changes
+- Added a graceful shutdown path: save the price snapshot, close WebSocket clients, release the Postgres leader advisory lock, then close the HTTP server. A 25-second forced-exit guard prevents a stuck shutdown.
+- Added `SPOT_KILL_SWITCH` so the kill-switch file can be placed on a persistent volume, and added `RENDER_GIT_COMMIT` to the health response's commit marker.
+- The backend can use a Render persistent disk mounted at `/data` with `PRICE_SNAPSHOT=/data/prices.bin` and `SPOT_KILL_SWITCH=/data/spot-kill-switch.json`. This is configuration guidance only; no host or disk has been provisioned.

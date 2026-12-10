@@ -50,4 +50,14 @@ test('Neon access tokens are verified against the configured JWKS and issuer', a
   assert.equal(await verifyNeonAccessToken('not-a-jwt'), null);
   assert.equal(await verifyNeonAccessToken(await makeToken({ role: 'anonymous' })), null);
   assert.equal(await verifyNeonAccessToken(await makeToken({ email: 'not-an-email' })), null);
+
+  const wrongAudience = await new SignJWT({ role: 'authenticated', email: 'person@example.com' })
+    .setProtectedHeader({ alg: 'EdDSA', kid: jwk.kid })
+    .setIssuer(origin)
+    .setAudience('https://wrong.example')
+    .setSubject('neon-user-123')
+    .setIssuedAt()
+    .setExpirationTime('2m')
+    .sign(privateKey);
+  assert.equal(await verifyNeonAccessToken(wrongAudience), null);
 });

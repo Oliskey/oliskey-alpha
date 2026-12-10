@@ -51,6 +51,7 @@ REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC, anon, authenticate
 GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO service_role;
 
 -- The new signup provisioner is app-owned and callable only by the backend role.
+GRANT USAGE ON SCHEMA app_private TO service_role;
 REVOKE ALL ON FUNCTION app_private.provision_neon_user(uuid, text, text, text, text)
   FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION app_private.provision_neon_user(uuid, text, text, text, text)

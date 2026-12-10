@@ -137,19 +137,75 @@ if [[ "$APP_TABLES" != "70" || "$FK_TOTAL" != "70" || "$FK_AUTH" != "19" || "$PO
   exit 2
 fi
 
-echo "Checking financial totals..."
-psql -X -v ON_ERROR_STOP=1 -At -F '|' "$NEON_DATABASE_URL" -c "
+echo "Checking financial balances and history against the source snapshot..."
+ACCOUNT_TOTALS="$(psql -X -v ON_ERROR_STOP=1 -At -F '|' "$NEON_DATABASE_URL" -c "
 select type,currency,count(*),sum(balance)::numeric(20,2),sum(locked)::numeric(20,2),sum(bonus_locked)::numeric(20,2)
 from public.accounts group by type,currency order by type,currency;
-"
-psql -X -v ON_ERROR_STOP=1 -At -F '|' "$NEON_DATABASE_URL" -c "
+")"
+EXPECTED_ACCOUNT_TOTALS="$(cat <<'EOF'
+DEMO|ALPHA|15|141360.42|0.00|0.00
+NGN|NGN|15|0.00|0.00|0.00
+USDT|USDT|15|0.00|0.00|0.00
+EOF
+)"
+if [[ "$ACCOUNT_TOTALS" != "$EXPECTED_ACCOUNT_TOTALS" ]]; then
+  echo "ACCOUNT BALANCE CHECK FAILED. Expected:"
+  printf '%s\n' "$EXPECTED_ACCOUNT_TOTALS"
+  echo "Actual:"
+  printf '%s\n' "$ACCOUNT_TOTALS"
+  exit 2
+fi
+
+TRANSACTION_TOTALS="$(psql -X -v ON_ERROR_STOP=1 -At -F '|' "$NEON_DATABASE_URL" -c "
 select type,status,count(*),sum(amount)::numeric(20,2)
 from public.transactions group by type,status order by type,status;
-"
-psql -X -v ON_ERROR_STOP=1 -At -F '|' "$NEON_DATABASE_URL" -c "
+")"
+EXPECTED_TRANSACTION_TOTALS="$(cat <<'EOF'
+stake|completed|522|-114461.67
+payout|completed|335|162082.09
+refund|completed|7|3510.00
+task_reward|completed|2|30.00
+demo_reset|completed|22|90200.00
+EOF
+)"
+if [[ "$TRANSACTION_TOTALS" != "$EXPECTED_TRANSACTION_TOTALS" ]]; then
+  echo "TRANSACTION HISTORY CHECK FAILED. Expected:"
+  printf '%s\n' "$EXPECTED_TRANSACTION_TOTALS"
+  echo "Actual:"
+  printf '%s\n' "$TRANSACTION_TOTALS"
+  exit 2
+fi
+
+TRADE_TOTALS="$(psql -X -v ON_ERROR_STOP=1 -At -F '|' "$NEON_DATABASE_URL" -c "
 select status,result,count(*),sum(amount)::numeric(20,2),sum(coalesce(pnl,0))::numeric(20,2)
 from public.trades group by status,result order by status,result;
-"
+")"
+EXPECTED_TRADE_TOTALS="$(cat <<'EOF'
+closed|win|334|80426.78|81529.42
+closed|loss|181|30524.89|-30399.00
+closed|refund|7|3510.00|0.00
+EOF
+)"
+if [[ "$TRADE_TOTALS" != "$EXPECTED_TRADE_TOTALS" ]]; then
+  echo "TRADE/PnL CHECK FAILED. Expected:"
+  printf '%s\n' "$EXPECTED_TRADE_TOTALS"
+  echo "Actual:"
+  printf '%s\n' "$TRADE_TOTALS"
+  exit 2
+fi
+
+SAFETY_TOTALS="$(psql -X -v ON_ERROR_STOP=1 -At -F '|' "$NEON_DATABASE_URL" -c "
+select
+ (select count(*) from public.admin_mfa),
+ (select count(*) from trading.exchange_connections),
+ (select count(*) from trading.account_ledger),
+ (select count(*) from trading.positions),
+ (select count(*) from trading.trading_orders);
+")"
+if [[ "$SAFETY_TOTALS" != "0|0|0|0|0" ]]; then
+  echo "Unexpected admin MFA, exchange key, ledger, position or order rows: $SAFETY_TOTALS"
+  exit 2
+fi
 
 echo "Comparing all 70 table row counts with the live-source baseline..."
 SQL=""

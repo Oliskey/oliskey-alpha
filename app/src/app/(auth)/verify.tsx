@@ -1,0 +1,65 @@
+import { useState } from 'react';
+import { router, useLocalSearchParams } from 'expo-router';
+import { AuthError, AuthField, AuthShell, QuietButton } from '@/components/AuthShell';
+import { useAuth } from '@/context/AuthContext';
+import { neonSendVerificationOtp, neonVerifyEmailOtp } from '@/lib/neonAuth';
+import { api } from '@/lib/api';
+import { Button } from '@/ui/Button';
+
+export default function VerifyEmail() {
+  const { setSession } = useAuth();
+  const params = useLocalSearchParams<{ email?: string; invite?: string }>();
+  const email = typeof params.email === 'string' ? params.email : '';
+  const invite = typeof params.invite === 'string' ? params.invite : '';
+  const [code, setCode] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [sent, setSent] = useState(false);
+
+  const verify = async () => {
+    if (!email) return setError('Go back and enter your email address.');
+    if (!/^\d{6}$/.test(code)) return setError('Enter the 6-digit code from your email.');
+    setBusy(true); setError('');
+    try {
+      const neon = await neonVerifyEmailOtp(email, code);
+      const session = await api<{ token: string }>('/auth/neon/session', {
+        method: 'POST',
+        body: { accessToken: neon.jwt, inviteCode: invite || undefined },
+      });
+      await setSession(session.token);
+      router.replace('/');
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const resend = async () => {
+    if (!email) return setError('Go back and enter your email address.');
+    setBusy(true); setError('');
+    try { await neonSendVerificationOtp(email); setSent(true); }
+    catch (e) { setError((e as Error).message); }
+    finally { setBusy(false); }
+  };
+
+  return (
+    <AuthShell title="Verify your email" subtitle={email ? `Enter the 6-digit code we sent to ${email}.` : 'Enter the 6-digit code sent to your email.'} onBack={() => router.back()}>
+      {error ? <AuthError>{error}</AuthError> : null}
+      {sent ? <AuthError>We sent you a new code. Check your inbox and spam folder.</AuthError> : null}
+      <AuthField
+        label="6-digit code"
+        value={code}
+        onChangeText={(value) => setCode(value.replace(/\D/g, '').slice(0, 6))}
+        placeholder="123456"
+        keyboardType="number-pad"
+        autoComplete="one-time-code"
+        textContentType="oneTimeCode"
+        autoFocus
+        onSubmitEditing={verify}
+      />
+      <Button label="Verify email" height={54} onPress={verify} loading={busy} />
+      <QuietButton label="Send a new code" onPress={resend} />
+    </AuthShell>
+  );
+}

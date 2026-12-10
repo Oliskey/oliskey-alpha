@@ -1,0 +1,179 @@
+#!/usr/bin/env bash
+# Restore the OLISKEY Alpha custom-format backup into the isolated Neon staging branch.
+# Never run this against the Neon default/production branch.
+set -Eeuo pipefail
+
+DUMP="${1:-$HOME/oliskey_alpha_backup.dump}"
+EXPECTED_SHA="248502f6bebc185fe633a3e19763c9e9e32964d1b9a847f8a0884283b0bf32cd"
+STAGING_ENDPOINT="ep-cool-frog-bj38edhb"
+BRANCH="migration/neon-auth-staging"
+RAW="https://raw.githubusercontent.com/Oliskey/oliskey-alpha/$BRANCH"
+WORK="$HOME/alpha-neon-restore"
+mkdir -p "$WORK"
+
+for cmd in pg_restore psql sha256sum curl awk grep; do
+  command -v "$cmd" >/dev/null 2>&1 || { echo "Missing command: $cmd"; exit 1; }
+done
+
+[[ -f "$DUMP" ]] || { echo "Backup not found: $DUMP"; exit 1; }
+ACTUAL_SHA="$(sha256sum "$DUMP" | awk '{print $1}')"
+[[ "$ACTUAL_SHA" == "$EXPECTED_SHA" ]] || {
+  echo "Backup SHA256 does not match the verified phone backup."
+  echo "Expected: $EXPECTED_SHA"
+  echo "Found:    $ACTUAL_SHA"
+  echo "Stop here. Do not restore a different or damaged archive."
+  exit 1
+}
+
+echo "Backup verified: $(du -h "$DUMP" | awk '{print $1}')"
+echo "Enter the Neon connection string for the clean STAGING branch."
+echo "Use the direct connection if available. The password will not be shown."
+if [[ -z "${NEON_DATABASE_URL:-}" ]]; then
+  read -r -s -p "Neon staging connection string: " NEON_DATABASE_URL
+  echo
+fi
+export NEON_DATABASE_URL
+trap 'unset NEON_DATABASE_URL' EXIT
+
+case "$NEON_DATABASE_URL" in
+  *"$STAGING_ENDPOINT"*) ;;
+  *) echo "Wrong Neon endpoint. This script only accepts the clean staging endpoint."; exit 1 ;;
+esac
+case "$NEON_DATABASE_URL" in
+  *"sslmode=require"*) ;;
+  *) echo "Connection string must include sslmode=require."; exit 1 ;;
+esac
+
+DB_NAME="$(psql -X -v ON_ERROR_STOP=1 -Atq "$NEON_DATABASE_URL" -c 'select current_database()')"
+[[ "$DB_NAME" == "oliskey_alpha" ]] || { echo "Wrong database: $DB_NAME"; exit 1; }
+
+PREFLIGHT="$(psql -X -v ON_ERROR_STOP=1 -At -F '|' "$NEON_DATABASE_URL" -c "
+select
+ (select count(*) from information_schema.tables where table_schema in ('public','trading','intel') and table_type='BASE TABLE'),
+ (select count(*) from auth.users),
+ (select count(*) from app_private.neon_auth_identity),
+ (select count(*) from information_schema.columns where table_schema='auth' and table_name='users'),
+ (select count(*) from pg_extension where extname in ('pgcrypto','uuid-ossp','pg_stat_statements'));
+")"
+IFS='|' read -r APP_TABLES LEGACY_USERS IDENTITY_LINKS AUTH_COLUMNS EXTENSIONS <<< "$PREFLIGHT"
+if [[ "$APP_TABLES" != "0" || "$LEGACY_USERS" != "0" || "$IDENTITY_LINKS" != "0" || "$AUTH_COLUMNS" != "35" || "$EXTENSIONS" != "3" ]]; then
+  echo "The staging database is not in the expected empty, prepared state."
+  echo "App tables=$APP_TABLES, legacy users=$LEGACY_USERS, identity links=$IDENTITY_LINKS, auth columns=$AUTH_COLUMNS, extensions=$EXTENSIONS"
+  echo "Do not continue or rerun on a partially restored branch."
+  exit 1
+fi
+
+echo "Staging target verified. Reading archive contents..."
+pg_restore --list "$DUMP" > "$WORK/source-full.toc"
+
+# Keep only the OLISKEY application schemas and the legacy auth.users DATA.
+# The auth.users table itself already exists as an app-owned compatibility table.
+# Supabase-managed auth tables, the old signup trigger, Vault/Storage, event triggers,
+# ACLs, and Supabase infrastructure are deliberately excluded.
+awk '
+  /^;/ { print; next }
+  / TABLE DATA auth users / { print; next }
+  {
+    if ($0 ~ / (TABLE|TABLE DATA|SEQUENCE|SEQUENCE SET|SEQUENCE OWNED BY|FUNCTION|PROCEDURE|TYPE|DOMAIN|AGGREGATE|OPERATOR|OPERATOR CLASS|OPERATOR FAMILY|COLLATION|CONVERSION|CAST|TRANSFORM|MATERIALIZED VIEW|MATERIALIZED VIEW DATA|VIEW|INDEX|INDEX ATTACH|CONSTRAINT|FK CONSTRAINT|TRIGGER|POLICY|ROW SECURITY|DEFAULT|STATISTICS|RULE|TABLE ATTACH) (public|trading|intel) /) {
+      if ($0 ~ / FUNCTION public handle_new_user/) next
+      if ($0 ~ / FUNCTION public rls_auto_enable/) next
+      print
+    }
+  }
+' "$WORK/source-full.toc" > "$WORK/restore.toc"
+
+TABLE_DEFS="$(grep -Ec ' TABLE (public|trading|intel) ' "$WORK/restore.toc" || true)"
+TABLE_DATA="$(grep -Ec ' TABLE DATA (public|trading|intel) ' "$WORK/restore.toc" || true)"
+AUTH_USER_DATA="$(grep -Ec ' TABLE DATA auth users ' "$WORK/restore.toc" || true)"
+POLICIES="$(grep -Ec ' POLICY (public|trading|intel) ' "$WORK/restore.toc" || true)"
+TRIGGERS="$(grep -Ec ' TRIGGER (public|trading|intel) ' "$WORK/restore.toc" || true)"
+FUNCTIONS="$(grep -Ec ' FUNCTION (public|trading|intel) ' "$WORK/restore.toc" || true)"
+FK_ENTRIES="$(grep -Ec ' FK CONSTRAINT (public|trading|intel) ' "$WORK/restore.toc" || true)"
+
+echo "Archive preflight: tables=$TABLE_DEFS data=$TABLE_DATA auth.users-data=$AUTH_USER_DATA policies=$POLICIES triggers=$TRIGGERS functions=$FUNCTIONS foreign-keys=$FK_ENTRIES"
+if [[ "$TABLE_DEFS" != "70" || "$TABLE_DATA" != "70" || "$AUTH_USER_DATA" != "1" || "$POLICIES" != "31" || "$TRIGGERS" != "16" || "$FUNCTIONS" != "22" || "$FK_ENTRIES" != "70" ]]; then
+  echo "Archive contents do not match the audited OLISKEY source structure."
+  echo "Nothing has been restored. Send the output above before proceeding."
+  exit 1
+fi
+
+echo "Downloading the reviewed post-restore SQL..."
+curl -fsSL "$RAW/database/neon/002_neon_signup_provision.sql" -o "$WORK/002_neon_signup_provision.sql"
+curl -fsSL "$RAW/database/neon/004_app_grants.sql" -o "$WORK/004_app_grants.sql"
+curl -fsSL "$RAW/database/neon/source-row-counts-2026-12-10.csv" -o "$WORK/source-row-counts.csv"
+
+# These schemas do not exist in the empty Neon branch; public/auth/extensions already do.
+psql -X -v ON_ERROR_STOP=1 "$NEON_DATABASE_URL" -c 'CREATE SCHEMA IF NOT EXISTS trading; CREATE SCHEMA IF NOT EXISTS intel;'
+
+echo "Starting restore. Keep Termux open and do not interrupt this process..."
+export PGOPTIONS='-c search_path=public,extensions,trading,intel,auth'
+pg_restore --no-owner --no-acl --exit-on-error --jobs=1 --use-list="$WORK/restore.toc" \
+  --dbname="$NEON_DATABASE_URL" "$DUMP" 2>&1 | tee "$WORK/restore.log"
+unset PGOPTIONS
+
+echo "Installing the verified-signup provisioner and source-matching role grants..."
+psql -X -v ON_ERROR_STOP=1 "$NEON_DATABASE_URL" -f "$WORK/002_neon_signup_provision.sql"
+psql -X -v ON_ERROR_STOP=1 "$NEON_DATABASE_URL" -f "$WORK/004_app_grants.sql"
+
+# The backend connects as oliskey_alpha_owner. Include extensions in its default path.
+psql -X -v ON_ERROR_STOP=1 "$NEON_DATABASE_URL" -c 'ALTER ROLE oliskey_alpha_owner IN DATABASE oliskey_alpha SET search_path TO "$user", public, extensions, trading, intel, auth;'
+
+echo "Checking database structure and ownership..."
+STRUCTURE="$(psql -X -v ON_ERROR_STOP=1 -At -F '|' "$NEON_DATABASE_URL" -c "
+select
+ (select count(*) from information_schema.tables where table_schema in ('public','trading','intel') and table_type='BASE TABLE'),
+ (select count(*) from pg_constraint c join pg_class t on t.oid=c.conrelid join pg_namespace n on n.oid=t.relnamespace where c.contype='f' and n.nspname in ('public','trading','intel')),
+ (select count(*) from pg_constraint c join pg_class t on t.oid=c.conrelid join pg_namespace n on n.oid=t.relnamespace where c.contype='f' and n.nspname in ('public','trading','intel') and c.confrelid='auth.users'::regclass),
+ (select count(*) from pg_policies where schemaname in ('public','trading','intel')),
+ (select count(*) from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname in ('public','trading','intel') and c.relkind='r' and c.relrowsecurity),
+ (select count(*) from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname in ('public','trading','intel') and p.prokind='f'),
+ (select count(*) from pg_trigger t join pg_class c on c.oid=t.tgrelid join pg_namespace n on n.oid=c.relnamespace where not t.tgisinternal and n.nspname in ('public','trading','intel')),
+ (select count(*) from pg_type t join pg_namespace n on n.oid=t.typnamespace where n.nspname in ('public','trading','intel') and t.typtype='e'),
+ (select count(*) from auth.users),
+ (select count(*) from public.profiles),
+ (select count(*) from public.profiles where deleted_at is not null);
+")"
+IFS='|' read -r APP_TABLES FK_TOTAL FK_AUTH POLICY_COUNT RLS_TABLES FUNCTION_COUNT TRIGGER_COUNT ENUM_COUNT USER_COUNT PROFILE_COUNT DELETED_COUNT <<< "$STRUCTURE"
+echo "Tables=$APP_TABLES FKs=$FK_TOTAL (auth.users=$FK_AUTH) policies=$POLICY_COUNT RLS tables=$RLS_TABLES functions=$FUNCTION_COUNT triggers=$TRIGGER_COUNT enums=$ENUM_COUNT users=$USER_COUNT profiles=$PROFILE_COUNT deleted_profiles=$DELETED_COUNT"
+if [[ "$APP_TABLES" != "70" || "$FK_TOTAL" != "70" || "$FK_AUTH" != "19" || "$POLICY_COUNT" != "31" || "$RLS_TABLES" != "70" || "$FUNCTION_COUNT" != "22" || "$TRIGGER_COUNT" != "16" || "$ENUM_COUNT" != "13" || "$USER_COUNT" != "15" || "$PROFILE_COUNT" != "15" || "$DELETED_COUNT" != "6" ]]; then
+  echo "STRUCTURE CHECK FAILED. Do not switch production or rerun this script."
+  exit 2
+fi
+
+echo "Checking financial totals..."
+psql -X -v ON_ERROR_STOP=1 -At -F '|' "$NEON_DATABASE_URL" -c "
+select type,currency,count(*),sum(balance)::numeric(20,2),sum(locked)::numeric(20,2),sum(bonus_locked)::numeric(20,2)
+from public.accounts group by type,currency order by type,currency;
+"
+psql -X -v ON_ERROR_STOP=1 -At -F '|' "$NEON_DATABASE_URL" -c "
+select type,status,count(*),sum(amount)::numeric(20,2)
+from public.transactions group by type,status order by type,status;
+"
+psql -X -v ON_ERROR_STOP=1 -At -F '|' "$NEON_DATABASE_URL" -c "
+select status,result,count(*),sum(amount)::numeric(20,2),sum(coalesce(pnl,0))::numeric(20,2)
+from public.trades group by status,result order by status,result;
+"
+
+echo "Comparing all 70 table row counts with the live-source baseline..."
+SQL=""
+SEP=""
+while IFS=, read -r TABLE EXPECTED; do
+  [[ "$TABLE" == "table_name" ]] && continue
+  [[ "$TABLE" =~ ^(public|trading|intel)\.[a-z_][a-z0-9_]*$ ]] || { echo "Bad table name in baseline: $TABLE"; exit 1; }
+  SQL+="$SEP SELECT '$TABLE' AS table_name, count(*)::bigint AS row_count FROM $TABLE"
+  SEP=" UNION ALL "
+done < "$WORK/source-row-counts.csv"
+psql -X -v ON_ERROR_STOP=1 -Atq -F, "$NEON_DATABASE_URL" -c "$SQL" > "$HOME/oliskey_alpha_neon_row_counts.csv"
+awk -F, 'NR==FNR { if (FNR>1) expected[$1]=$2; next } { if (expected[$1] != $2) { printf "COUNT DIFFERENCE %s expected=%s actual=%s\n", $1, expected[$1], $2; mismatch=1 } } END { if (mismatch) exit 1 }' \
+  "$WORK/source-row-counts.csv" "$HOME/oliskey_alpha_neon_row_counts.csv" || {
+  echo "The database structure restored, but some table counts differ from the live baseline."
+  echo "This may mean the phone backup predates the baseline. Do not cut over yet."
+  echo "Actual counts saved to: $HOME/oliskey_alpha_neon_row_counts.csv"
+  echo "Restore log saved to: $WORK/restore.log"
+  exit 2
+}
+
+echo "SUCCESS: all 70 app tables, 15 legacy users, 70 foreign keys, 31 RLS policies, 16 triggers, 22 required functions, 13 enums, and all source row counts match."
+echo "Actual row counts: $HOME/oliskey_alpha_neon_row_counts.csv"
+echo "Restore log: $WORK/restore.log"
+echo "This is still STAGING only. Do not change production or stop Railway."

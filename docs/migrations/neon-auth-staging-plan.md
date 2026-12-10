@@ -213,3 +213,12 @@ Neon Managed Auth user IDs are UUIDs, just like the legacy OLISKEY IDs. The firs
 6. Keep Railway running while staging is tested. Switch `alpha.oliskey.com` only after every test passes and the owner approves the cutover.
 7. Observe the new host before removing the Railway service. Never delete Railway first.
 
+
+
+## Phone-side database restore runner
+
+- Added `scripts/restore-neon-staging.sh` for the existing verified 11 MB custom-format dump.
+- The script checks the exact SHA256, insists on the clean staging Neon endpoint, verifies that the target has no app rows, filters the archive to the 70 OLISKEY tables plus the legacy `auth.users` data, and excludes Supabase-managed auth internals, Vault/Storage, event triggers, the old auth-user trigger, and ACLs.
+- It restores the app schemas/data, applies the new signup provisioner and source-matching role grants, then checks all 70 tables, 70 foreign keys (19 to `auth.users`), 31 policies, 70 RLS-enabled tables, 16 triggers, 22 retained app functions, 13 enum types, 15 users, deleted-profile count, account balances, transaction totals and trade PnL.
+- It also compares every table's row count with the 2026-12-10 source baseline. If any check differs, it stops and leaves production untouched. A partial restore must not be rerun on the same branch; create a fresh clean staging branch and inspect the failure first.
+- The script has been added to CI for shell syntax checking. It has not yet been run against the phone archive.

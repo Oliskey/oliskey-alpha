@@ -157,12 +157,14 @@ export async function neonVerifyEmailOtp(email: string, otp: string): Promise<Ne
   return { user, jwt };
 }
 
-export async function neonRequestPasswordReset(email: string, redirectTo: string): Promise<void> {
-  await post('/request-password-reset', { email: email.trim().toLowerCase(), redirectTo });
+export async function neonRequestPasswordResetOtp(email: string): Promise<void> {
+  await post('/email-otp/request-password-reset', { email: email.trim().toLowerCase() });
 }
 
-export async function neonResetPassword(token: string, newPassword: string): Promise<void> {
-  await post('/reset-password', { token, newPassword });
+export async function neonResetPasswordOtp(email: string, otp: string, password: string): Promise<void> {
+  await post('/email-otp/reset-password', {
+    email: email.trim().toLowerCase(), otp: otp.trim(), password,
+  });
 }
 
 export async function neonSignOut(): Promise<void> {

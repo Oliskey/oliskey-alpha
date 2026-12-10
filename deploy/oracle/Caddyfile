@@ -1,0 +1,4 @@
+alpha-staging.oliskey.com {
+  encode zstd gzip
+  reverse_proxy alpha:3311
+}

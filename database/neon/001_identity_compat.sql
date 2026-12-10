@@ -15,7 +15,7 @@ $$;
 CREATE SCHEMA IF NOT EXISTS auth;
 CREATE SCHEMA IF NOT EXISTS app_private;
 
--- Safe on the empty staging branch when reapplying this corrected migration.
+-- DESTRUCTIVE WARNING: run only before importing data on an empty staging branch. Never rerun after auth.users or app data has been restored.
 DROP TABLE IF EXISTS app_private.neon_auth_identity;
 DROP TABLE IF EXISTS auth.users;
 

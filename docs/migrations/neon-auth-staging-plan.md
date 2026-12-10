@@ -222,3 +222,12 @@ Neon Managed Auth user IDs are UUIDs, just like the legacy OLISKEY IDs. The firs
 - It restores the app schemas/data, applies the new signup provisioner and source-matching role grants, then checks all 70 tables, 70 foreign keys (19 to `auth.users`), 31 policies, 70 RLS-enabled tables, 16 triggers, 22 retained app functions, 13 enum types, 15 users, deleted-profile count, account balances, transaction totals and trade PnL.
 - It also compares every table's row count with the 2026-12-10 source baseline. If any check differs, it stops and leaves production untouched. A partial restore must not be rerun on the same branch; create a fresh clean staging branch and inspect the failure first.
 - The script has been added to CI for shell syntax checking. It has not yet been run against the phone archive.
+
+
+## JWT identity isolation
+
+- Neon Managed Auth tokens are resolved only through the private `neon_auth_user_id → app_user_id` map.
+- A Neon UUID subject that has no mapping is rejected; it is never treated as an OLISKEY user UUID.
+- App-issued OLISKEY session JWTs now carry issuer `oliskey-alpha` and audience `oliskey-alpha-api`. The Neon `auth.uid()` compatibility function accepts a direct UUID subject only when those app claims are present.
+- A staging-only trusted origin, `https://alpha-staging.oliskey.com`, is configured on the clean Neon branch. No production auth origins or providers were changed.
+- Tested the Neon-to-OLISKEY mapping, the app-issued UUID path, and rejection of an unmapped Neon UUID in a transaction on the clean staging branch. Temporary test rows were deleted in the same transaction.

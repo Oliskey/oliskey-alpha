@@ -1,45 +1,54 @@
-// The page the reset email links to. Supabase puts a one-time token in the address; it is kept only in memory, wiped from the address at once,
-// and sent to our server with the new password. The server checks it with Supabase before changing anything.
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import { router, useLocalSearchParams } from 'expo-router';
 import { Platform } from 'react-native';
-import { router } from 'expo-router';
 import { AuthError, AuthField, AuthShell, SwitchLine } from '@/components/AuthShell';
-import { useAuth } from '@/context/AuthContext';
-import { api } from '@/lib/api';
+import { neonResetPassword } from '@/lib/neonAuth';
 import { Button } from '@/ui/Button';
+import { Txt } from '@/ui/Txt';
 
-const readToken = () => {
+function readResetToken(param?: string): string | null {
+  if (param) return param;
   if (Platform.OS !== 'web' || typeof window === 'undefined') return null;
-  const hash = new URLSearchParams(window.location.hash.slice(1));
-  const token = hash.get('type') === 'recovery' ? hash.get('access_token') : null;
-  if (window.location.hash) window.history.replaceState(null, '', window.location.pathname);
+  const fromQuery = new URLSearchParams(window.location.search).get('token');
+  const fromHash = new URLSearchParams(window.location.hash.replace(/^#/, '')).get('token');
+  const token = fromQuery || fromHash;
+  if (token) window.history.replaceState(null, '', window.location.pathname);
   return token;
-};
+}
 
 export default function Reset() {
-  const { setSession } = useAuth();
-  const [token] = useState(readToken);
+  const params = useLocalSearchParams<{ token?: string }>();
+  const [token] = useState(() => readResetToken(typeof params.token === 'string' ? params.token : undefined));
   const [password, setPassword] = useState('');
   const [again, setAgain] = useState('');
   const [error, setError] = useState('');
+  const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
-  useEffect(() => { if (!token) setError('This reset link is not valid or has already been used. Ask for a new one.'); }, [token]);
 
   const submit = async () => {
+    if (!token) return setError('This reset link is not valid or has already been used. Ask for a new one.');
     if (password.length < 8) return setError('Use at least 8 characters.');
     if (password !== again) return setError('The two passwords are not the same.');
     setBusy(true); setError('');
     try {
-      const r = await api<{ token: string }>('/auth/reset', { method: 'POST', body: { accessToken: token, password } });
-      await setSession(r.token);
-      router.replace('/');
-    } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+      await neonResetPassword(token, password);
+      setSaved(true);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
-    <AuthShell title="Choose a new password" subtitle="Use at least 8 characters. You will be signed in once it is saved.">
+    <AuthShell title="Choose a new password" subtitle="Use at least 8 characters. Sign in with your new password after saving it.">
       {error ? <AuthError>{error}</AuthError> : null}
-      {token ? (
+      {saved ? (
+        <>
+          <Txt style={{ color: '#9CA3AF', fontSize: 14, lineHeight: 21 }}>Your password has been changed. You can now sign in.</Txt>
+          <Button label="Go to sign in" height={54} onPress={() => router.replace('/login')} />
+        </>
+      ) : token ? (
         <>
           <AuthField label="New password" value={password} onChangeText={setPassword} secureTextEntry autoComplete="new-password" textContentType="newPassword" placeholder="At least 8 characters" />
           <AuthField label="New password again" value={again} onChangeText={setAgain} secureTextEntry autoComplete="new-password" textContentType="newPassword" onSubmitEditing={submit} />

@@ -174,3 +174,9 @@ Neon Managed Auth user IDs are UUIDs, just like the legacy OLISKEY IDs. The firs
 - The OLISKEY backend is a persistent Node/Express service with WebSockets and trading jobs. A persistent host is required; a short-lived serverless API is not a safe replacement.
 - **Recommendation for approval:** Render Frankfurt, with a persistent web service for the API/WebSockets and a separate background worker only if the trading-job lifecycle is split. Render documents inbound WebSocket support and continuously running background workers. The database remains in Neon; this is only the application compute host.
 - No Render service has been created, no Railway service has been changed, and no production environment variables have been moved.
+
+
+## Email OTP and password-reset adjustment
+- Password reset now uses Managed Better Auth's Email OTP endpoints (`/email-otp/request-password-reset` and `/email-otp/reset-password`) instead of reset links. This works with the staging shared Neon email sender and avoids requiring a custom SMTP provider just to test reset.
+- Enabled `revoke_sessions_on_password_reset` and `send_verification_email_on_sign_in` on the clean staging branch.
+- Neon documentation confirms Email OTP supports email verification and password reset using the shared Managed Auth email delivery; production still needs a dedicated SMTP provider. <https://neon.com/docs/auth/guides/plugins/email-otp>

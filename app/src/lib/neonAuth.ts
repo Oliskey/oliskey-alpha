@@ -124,13 +124,30 @@ export async function neonSignUpEmail(input: { name: string; email: string; pass
   return { user, jwt: response.headers.get('set-auth-jwt') ?? jwtFrom(data) };
 }
 
+async function getCurrentSession(): Promise<{ user: any; jwt: string | null }> {
+  const response = await authFetch('/get-session', { method: 'GET' });
+  const data = await readResponse(response);
+  throwIfFailed(data, response);
+  return {
+    user: data?.user ?? data?.data?.user ?? null,
+    jwt: response.headers.get('set-auth-jwt') ?? jwtFrom(data),
+  };
+}
+
 export async function neonSignInEmail(input: { email: string; password: string }): Promise<NeonAuthResult> {
   const { data, response } = await post('/sign-in/email', {
     email: input.email.trim().toLowerCase(), password: input.password,
   });
-  const user = data?.user ?? data?.data?.user;
+  let user = data?.user ?? data?.data?.user;
+  let jwt = response.headers.get('set-auth-jwt') ?? jwtFrom(data);
+  // The JWT plugin can expose its token on get-session rather than the sign-in response.
+  if (!jwt) {
+    const session = await getCurrentSession();
+    user = session.user ?? user;
+    jwt = session.jwt;
+  }
   if (!user?.id || !user?.email) throw new NeonAuthError('The sign-in service returned an incomplete account.', response.status);
-  return { user, jwt: response.headers.get('set-auth-jwt') ?? jwtFrom(data) };
+  return { user, jwt };
 }
 
 export async function neonSendVerificationOtp(email: string): Promise<void> {
@@ -147,11 +164,9 @@ export async function neonVerifyEmailOtp(email: string, otp: string): Promise<Ne
   let user = data?.user ?? data?.data?.user;
   let jwt = response.headers.get('set-auth-jwt') ?? jwtFrom(data);
   if (!user?.id || !user?.email || !jwt) {
-    const sessionResponse = await authFetch('/get-session');
-    const sessionData = await readResponse(sessionResponse);
-    throwIfFailed(sessionData, sessionResponse);
-    user = sessionData?.user ?? sessionData?.data?.user ?? user;
-    jwt = sessionResponse.headers.get('set-auth-jwt') ?? jwtFrom(sessionData) ?? jwt;
+    const session = await getCurrentSession();
+    user = session.user ?? user;
+    jwt = session.jwt ?? jwt;
   }
   if (!user?.id || !user?.email || !jwt) throw new NeonAuthError('Email verified, but the sign-in session was not returned. Sign in again.', 200);
   return { user, jwt };

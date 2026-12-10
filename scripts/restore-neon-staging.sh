@@ -220,16 +220,39 @@ while IFS=, read -r TABLE EXPECTED; do
   SEP=" UNION ALL "
 done < "$WORK/source-row-counts.csv"
 psql -X -v ON_ERROR_STOP=1 -Atq -F, "$NEON_DATABASE_URL" -c "$SQL" > "$HOME/oliskey_alpha_neon_row_counts.csv"
-awk -F, 'NR==FNR { if (FNR>1) expected[$1]=$2; next } { if (expected[$1] != $2) { printf "COUNT DIFFERENCE %s expected=%s actual=%s\n", $1, expected[$1], $2; mismatch=1 } } END { if (mismatch) exit 1 }' \
-  "$WORK/source-row-counts.csv" "$HOME/oliskey_alpha_neon_row_counts.csv" || {
-  echo "The database structure restored, but some table counts differ from the live baseline."
-  echo "This may mean the phone backup predates the baseline. Do not cut over yet."
+set +e
+awk -F, '
+  NR==FNR { if (FNR>1) expected[$1]=$2; next }
+  {
+    if (expected[$1] != $2) {
+      if ($1 ~ /^intel\\./ || $1 == "public.quote_ticks" || $1 == "public.notifications" || $1 == "public.signal_alerts" || $1 == "trading.system_events" || $1 == "trading.security_audit_logs") {
+        printf "LIVE_DATA_DRIFT %s baseline=%s restored=%s\\n", $1, expected[$1], $2
+        dynamic=1
+      } else {
+        printf "CORE_COUNT_DIFFERENCE %s baseline=%s restored=%s\\n", $1, expected[$1], $2
+        core=1
+      }
+    }
+  }
+  END { if (core) exit 2; if (dynamic) exit 3 }
+' "$WORK/source-row-counts.csv" "$HOME/oliskey_alpha_neon_row_counts.csv"
+COUNT_STATUS=$?
+set -e
+
+if [[ "$COUNT_STATUS" == "2" ]]; then
+  echo "CORE TABLE COUNTS DIFFER. Do not cut over. The restored database is staging only."
   echo "Actual counts saved to: $HOME/oliskey_alpha_neon_row_counts.csv"
   echo "Restore log saved to: $WORK/restore.log"
   exit 2
-}
+fi
+if [[ "$COUNT_STATUS" == "3" ]]; then
+  echo "STAGING RESTORE COMPLETE, but live market/Intel/notification tables changed since the phone backup."
+  echo "The restored data is preserved. A final sync of those changing tables is required before cutover."
+else
+  echo "All 70 source table row counts match the live baseline."
+fi
 
-echo "SUCCESS: all 70 app tables, 15 legacy users, 70 foreign keys, 31 RLS policies, 16 triggers, 22 required functions, 13 enums, and all source row counts match."
+echo "STRUCTURE AND FINANCIAL CHECKS PASSED: 70 app tables, 15 legacy users, 70 foreign keys, 31 RLS policies, 16 triggers, 22 required functions and 13 enums."
 echo "Actual row counts: $HOME/oliskey_alpha_neon_row_counts.csv"
 echo "Restore log: $WORK/restore.log"
 echo "This is still STAGING only. Do not change production or stop Railway."

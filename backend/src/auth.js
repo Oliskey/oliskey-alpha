@@ -28,6 +28,8 @@ export function signToken(user, { mfa = false } = {}) {
   return new SignJWT({ role: 'authenticated', email: user.email, ...(mfa && { amr: ['pwd', 'otp'] }) })
     .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
     .setSubject(user.id)
+    .setIssuer('oliskey-alpha')
+    .setAudience('oliskey-alpha-api')
     .setIssuedAt()
     .setExpirationTime(mfa ? '12h' : '7d')
     .sign(secret);

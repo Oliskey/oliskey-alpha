@@ -11,7 +11,7 @@
 - 15 Supabase Auth users; 7 bcrypt password hashes and 8 users without a password hash.
 - 31 RLS policies depend on `auth.uid()`.
 - 29 foreign keys point to `auth.users`, including `profiles.id` and trading ownership/audit columns.
-- `supabase_vault` extension is installed; function dependency audit is still required.
+- `supabase_vault` is installed but unused by application functions; `vault.secrets` is empty, so the extension is excluded from the Neon restore.
 - Storage buckets and objects both report zero.
 - High-volume tables include `public.quote_ticks` (1,155,742 rows) and `intel.bars` (377,285 rows).
 
@@ -49,7 +49,7 @@
 - Do not change production environment variables or point the live app at Neon until every gate passes.
 
 ## Remaining blockers
-- The source function audit stopped at section 7 due a PostgreSQL catalog-query error; function, trigger, and view inventory must be rerun with a corrected query.
+- The source function audit error was corrected by restricting the catalog query to ordinary functions before calling `pg_get_functiondef`.
 - Google OAuth credentials must be entered directly into Neon securely, never pasted into chat.
 - Production SMTP must be configured before relying on password-reset emails at scale.
 - Final frontend auth entry points and deployment settings still need repo inspection.
@@ -92,8 +92,8 @@ The final SQL and adapter must be tested against Neon Auth's actual session-toke
 ## Work still blocked by source-side material / owner-only setup
 - The full source database archive is on the owner's Android phone, not accessible through the connected Neon or GitHub tools. The actual data restore cannot happen until that phone-side archive is transferred to the clean staging branch.
 - Google OAuth client ID and secret must be entered by the owner directly into Neon; they must not be sent in chat.
-- A persistent backend hosting provider and its project/account access are not yet confirmed. The app's Node server requires a long-running process and WebSocket support.
-- The corrected function/trigger/view audit must run against the source dump or source database; the connected tools cannot query Supabase directly. Do not claim that audit is complete.
+- A Render staging Blueprint has been added to `render.yaml`, but no Render service has been created or deployed. The owner must connect/approve the Render workspace before hosting can move.
+- The read-only source audit has now been completed directly against Supabase. The 11 MB archive is still required for a full-fidelity restore.
 
 
 ## Neon clean-branch bootstrap executed and verified
@@ -186,3 +186,25 @@ Neon Managed Auth user IDs are UUIDs, just like the legacy OLISKEY IDs. The firs
 - Added a graceful shutdown path: save the price snapshot, close WebSocket clients, release the Postgres leader advisory lock, then close the HTTP server. A 25-second forced-exit guard prevents a stuck shutdown.
 - Added `SPOT_KILL_SWITCH` so the kill-switch file can be placed on a persistent volume, and added `RENDER_GIT_COMMIT` to the health response's commit marker.
 - The backend can use a Render persistent disk mounted at `/data` with `PRICE_SNAPSHOT=/data/prices.bin` and `SPOT_KILL_SWITCH=/data/spot-kill-switch.json`. This is configuration guidance only; no host or disk has been provisioned.
+
+
+## Backend hosting migration — Railway to Render (prepared, not deployed)
+- Current live backend is still on Railway. No Railway service, domain, environment variable, or deployment has been changed or stopped.
+- The repository already builds the full app and API in the root `Dockerfile`. It runs one long-lived Node process with Express, WebSockets at `/stream`, price engine, trade settlement, order execution, AI/Intel workers and scheduled reconciliation.
+- The server also persists its price snapshot and AI Spot kill-switch state on disk. The existing Docker image sets `LOCALAPPDATA=/data`, so the replacement host must mount a persistent disk at exactly `/data`.
+- Added `render.yaml` for an isolated Render web service: Docker build from the repository root, Frankfurt region, health check `/health`, one 2 CPU / 4 GB instance, a 5 GB persistent disk at `/data`, and automatic deploys disabled. Secrets are marked `sync: false`; no secrets are stored in Git.
+- Render officially supports WebSocket connections on web services and persistent disks on paid web services. A disk is limited to one service instance and disables zero-downtime deploys; this blueprint intentionally uses one instance because the app stores state on disk. Render also spins down free web services after inactivity, so a free plan is unsuitable for this always-on trading backend.
+- The Docker image already handles SIGTERM by saving the price snapshot, closing WebSockets and releasing the Postgres advisory leader lock. The server listens on the host-provided `PORT` and exposes `/health`.
+- Added support for a dedicated `APP_JWT_SECRET`, retaining `SUPABASE_JWT_SECRET` as a temporary fallback so the current deployment is not broken by this code change.
+- **Not yet done:** Render workspace connection, service creation, secret entry, persistent disk provisioning, staging deployment, health/WebSocket/worker tests, DNS switch, or Railway shutdown. Do not import the Blueprint or change DNS until Neon data and auth validation pass.
+- Before cutover, keep the existing trading credential encryption keys exactly unchanged. Never rotate `TRADING_CREDENTIALS_KEYS` during a host move; verify the existing encrypted exchange credentials decrypt on the new host first.
+
+### Hosting cutover order
+1. Restore and validate the database on the isolated Neon branch.
+2. Finish Neon Auth frontend/backend integration and test the full suite.
+3. Owner connects the Render workspace and approves the paid service/disk.
+4. Create Render staging using `render.yaml`; enter secrets directly in Render, not ChatGPT.
+5. Test `/health`, REST login, WebSockets, price feed, settlement, order reconciliation, AI workers, Paystack webhook signature, admin MFA, kill-switch persistence, price-snapshot persistence and encrypted exchange-key decryption.
+6. Keep Railway running while staging is tested. Switch `alpha.oliskey.com` only after every test passes and the owner approves the cutover.
+7. Observe the new host before removing the Railway service. Never delete Railway first.
+

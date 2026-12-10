@@ -1,24 +1,14 @@
 import { useState } from 'react';
 import { router, useLocalSearchParams } from 'expo-router';
-import { Platform } from 'react-native';
 import { AuthError, AuthField, AuthShell, SwitchLine } from '@/components/AuthShell';
-import { neonResetPassword } from '@/lib/neonAuth';
+import { neonResetPasswordOtp } from '@/lib/neonAuth';
 import { Button } from '@/ui/Button';
 import { Txt } from '@/ui/Txt';
 
-function readResetToken(param?: string): string | null {
-  if (param) return param;
-  if (Platform.OS !== 'web' || typeof window === 'undefined') return null;
-  const fromQuery = new URLSearchParams(window.location.search).get('token');
-  const fromHash = new URLSearchParams(window.location.hash.replace(/^#/, '')).get('token');
-  const token = fromQuery || fromHash;
-  if (token) window.history.replaceState(null, '', window.location.pathname);
-  return token;
-}
-
 export default function Reset() {
-  const params = useLocalSearchParams<{ token?: string }>();
-  const [token] = useState(() => readResetToken(typeof params.token === 'string' ? params.token : undefined));
+  const params = useLocalSearchParams<{ email?: string }>();
+  const email = typeof params.email === 'string' ? params.email : '';
+  const [otp, setOtp] = useState('');
   const [password, setPassword] = useState('');
   const [again, setAgain] = useState('');
   const [error, setError] = useState('');
@@ -26,12 +16,13 @@ export default function Reset() {
   const [busy, setBusy] = useState(false);
 
   const submit = async () => {
-    if (!token) return setError('This reset link is not valid or has already been used. Ask for a new one.');
+    if (!email) return setError('Go back and enter your email address.');
+    if (!/^\d{6}$/.test(otp)) return setError('Enter the 6-digit code from your email.');
     if (password.length < 8) return setError('Use at least 8 characters.');
     if (password !== again) return setError('The two passwords are not the same.');
     setBusy(true); setError('');
     try {
-      await neonResetPassword(token, password);
+      await neonResetPasswordOtp(email, otp, password);
       setSaved(true);
     } catch (e) {
       setError((e as Error).message);
@@ -41,21 +32,22 @@ export default function Reset() {
   };
 
   return (
-    <AuthShell title="Choose a new password" subtitle="Use at least 8 characters. Sign in with your new password after saving it.">
+    <AuthShell title="Choose a new password" subtitle={email ? `Enter the reset code sent to ${email}, then choose a new password.` : 'Enter your reset code and choose a new password.'}>
       {error ? <AuthError>{error}</AuthError> : null}
       {saved ? (
         <>
           <Txt style={{ color: '#9CA3AF', fontSize: 14, lineHeight: 21 }}>Your password has been changed. You can now sign in.</Txt>
           <Button label="Go to sign in" height={54} onPress={() => router.replace('/login')} />
         </>
-      ) : token ? (
+      ) : email ? (
         <>
+          <AuthField label="6-digit reset code" value={otp} onChangeText={(value) => setOtp(value.replace(/\D/g, '').slice(0, 6))} placeholder="123456" keyboardType="number-pad" autoComplete="one-time-code" textContentType="oneTimeCode" />
           <AuthField label="New password" value={password} onChangeText={setPassword} secureTextEntry autoComplete="new-password" textContentType="newPassword" placeholder="At least 8 characters" />
           <AuthField label="New password again" value={again} onChangeText={setAgain} secureTextEntry autoComplete="new-password" textContentType="newPassword" onSubmitEditing={submit} />
           <Button label="Save new password" height={54} onPress={submit} loading={busy} />
         </>
       ) : (
-        <Button label="Ask for a new link" height={54} onPress={() => router.replace('/forgot')} />
+        <Button label="Ask for a reset code" height={54} onPress={() => router.replace('/forgot')} />
       )}
       <SwitchLine text="Remembered it?" action="Sign in" onPress={() => router.replace('/login')} />
     </AuthShell>

@@ -45,8 +45,8 @@ export async function verifyNeonAccessToken(token) {
 /**
  * Resolve a verified Neon identity to its stable OLISKEY UUID.
  * First login links by exact verified email to the imported legacy user.
- * New-user provisioning is deliberately not done here: it must also create the
- * app profile, demo/NGN/USDT accounts, signup ledger entry and active tasks.
+ * New users are provisioned through an app-owned SQL function that creates the
+ * profile, demo/NGN/USDT accounts, signup ledger entry and active tasks.
  */
 export async function resolveNeonIdentity(token) {
   const identity = await verifyNeonAccessToken(token);
@@ -100,7 +100,9 @@ export async function resolveNeonIdentity(token) {
       return null;
     }
 
+    let appUserId;
     if (legacy.rows.length === 1) {
+      appUserId = legacy.rows[0].id;
       await client.query(
         `insert into app_private.neon_auth_identity (app_user_id, neon_auth_user_id)
          values ($1, $2)
@@ -109,9 +111,10 @@ export async function resolveNeonIdentity(token) {
       );
     } else {
       // A genuinely new verified Neon user gets the same app records as the old signup trigger.
+      appUserId = randomUUID();
       await client.query(
         `select app_private.provision_neon_user($1, $2, $3, $4, NULL)`,
-        [randomUUID(), identity.neonUserId, identity.email, neon.rows[0].name ?? ''],
+        [appUserId, identity.neonUserId, identity.email, neon.rows[0].name ?? ''],
       );
     }
 
@@ -125,7 +128,7 @@ export async function resolveNeonIdentity(token) {
         where i.neon_auth_user_id = $1
           and i.app_user_id = $2
           and lower(u.email) = $3`,
-      [identity.neonUserId, legacy.rows[0].id, identity.email],
+      [identity.neonUserId, appUserId, identity.email],
     );
     if (!linked.rows[0]) {
       await client.query('ROLLBACK');

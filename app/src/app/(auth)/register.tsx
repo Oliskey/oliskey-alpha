@@ -31,7 +31,11 @@ export default function Register() {
     setErrors(e);
     if (Object.keys(e).length) return;
     setBusy(true);
-    try { await register(form.fullName.trim(), form.email.trim(), form.password, form.inviteCode.trim()); }
+    try {
+      const result = await register(form.fullName.trim(), form.email.trim(), form.password, form.inviteCode.trim());
+      if (result.needsVerification) router.replace({ pathname: '/verify', params: { email: form.email.trim(), invite: form.inviteCode.trim() } });
+      else router.replace('/');
+    }
     catch (err) {
       // a second sign-up never changes the password: point to signing in with the first one, or resetting it
       setTaken((err as { status?: number }).status === 409);

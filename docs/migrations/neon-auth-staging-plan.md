@@ -157,10 +157,11 @@ The earlier audit blocker is closed. Remaining database blocker is transferring 
 - Queried the live source `auth.users` definition and confirmed its exact 35-column order, types, defaults and indexes.
 - Rebuilt the empty staging `auth.users` compatibility table to match that structure. The table contains no users yet; no Supabase auth internals were copied into Neon.
 - Added `database/neon/003_extensions.sql` and installed the supported `pgcrypto`, `uuid-ossp`, and `pg_stat_statements` extensions in the `extensions` schema on the clean Neon branch. Supabase Vault remains excluded because it is empty and unused.
-- The row-count baseline for all 70 source app tables is saved in `database/neon/source-row-counts-2026-12-10.csv`. Re-run counts against the final dump before cutover because the live source may change after this baseline.
+- The row-count baseline for all 70 source app tables is saved in `database/neon/source-row-counts-2026-12-10.csv`. I re-queried all 70 tables on the live source after creating the baseline; all 70 counts still match exactly. Re-run counts against the final restored database before cutover because the live source may change later.
 
 ## Critical UUID identity-map correction
 Neon Managed Auth user IDs are UUIDs, just like the legacy OLISKEY IDs. The first draft of `auth.uid()` checked for a UUID before checking the identity map, which would have returned the Neon UUID instead of the user's original OLISKEY UUID. This is now corrected in `001_identity_compat.sql` and applied to the clean staging branch: `auth.uid()` checks `app_private.neon_auth_identity` first, then falls back to a direct UUID subject for existing app-issued JWTs.
+- Fixed a malformed `auth.uid()` definition in `database/neon/001_identity_compat.sql` (the earlier file had a broken regex string and duplicate trailing function fragment). Applied the corrected function on the clean Neon branch.
 - Verified on the actual clean Neon branch after the auth table rebuild with a transaction using a fake Neon UUID and a different fake OLISKEY UUID.
 - Confirmed Neon UUID subject resolves to the legacy OLISKEY UUID and app-issued UUID subject still resolves directly.
 - Confirmed `auth.role()` returns `authenticated` from the claims. Test rows were deleted in the same transaction; no real users or production rows were touched.

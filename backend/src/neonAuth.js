@@ -31,6 +31,7 @@ export async function verifyNeonAccessToken(token) {
   try {
     const { payload } = await jwtVerify(token, verifier.jwks, {
       issuer: verifier.issuer,
+      audience: verifier.issuer,
       algorithms: ['EdDSA'],
       requiredClaims: ['sub', 'email', 'exp', 'iat'],
     });

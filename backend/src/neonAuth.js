@@ -84,7 +84,7 @@ export async function resolveNeonIdentity(token) {
 
     if (existing.rows[0]) {
       await client.query('COMMIT');
-      return existing.rows[0];
+      return { ...existing.rows[0], created: false };
     }
 
     // First, preserve an imported legacy UUID when this verified email already exists.
@@ -101,6 +101,7 @@ export async function resolveNeonIdentity(token) {
     }
 
     let appUserId;
+    let created = false;
     if (legacy.rows.length === 1) {
       appUserId = legacy.rows[0].id;
       await client.query(
@@ -112,6 +113,7 @@ export async function resolveNeonIdentity(token) {
     } else {
       // A genuinely new verified Neon user gets the same app records as the old signup trigger.
       appUserId = randomUUID();
+      created = true;
       await client.query(
         `select app_private.provision_neon_user($1, $2, $3, $4, NULL)`,
         [appUserId, identity.neonUserId, identity.email, neon.rows[0].name ?? ''],
@@ -136,7 +138,7 @@ export async function resolveNeonIdentity(token) {
     }
 
     await client.query('COMMIT');
-    return linked.rows[0];
+    return { ...linked.rows[0], created };
   } catch (error) {
     await client.query('ROLLBACK').catch(() => {});
     if (error.code === '23505') return null;

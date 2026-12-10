@@ -5,6 +5,7 @@ import { api, setApiToken, setOnUnauthorized } from '@/lib/api';
 import { turnOffPush } from '@/lib/push';
 import { applyPulledPrefs, clearSyncedPrefs, loadToken, saveToken, setPrefPusher } from '@/lib/storage';
 import { setStreamToken } from '@/lib/ws';
+import { neonSignInEmail, neonSignUpEmail, neonSignOut } from '@/lib/neonAuth';
 
 type AuthState = {
   ready: boolean;
@@ -13,7 +14,7 @@ type AuthState = {
   signIn: (email: string, password: string) => Promise<{ mfaTicket?: string }>;
   signInWithCode: (mfaTicket: string, code: string) => Promise<void>;
   setSession: (token: string) => Promise<void>;
-  register: (fullName: string, email: string, password: string, inviteCode?: string) => Promise<void>;
+  register: (fullName: string, email: string, password: string, inviteCode?: string) => Promise<{ needsVerification: boolean }>;
   signOut: () => Promise<void>;
 };
 
@@ -71,9 +72,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     ready,
     token,
     signIn: async (email, password) => {
-      const r = await api<{ token?: string; mfaRequired?: boolean; mfaTicket?: string }>('/auth/login', { method: 'POST', body: { email, password } });
+      const neon = await neonSignInEmail({ email, password });
+      if (!neon.jwt) {
+        const error = new Error('Your email needs to be verified. Enter the code we sent to your email.');
+        Object.assign(error, { code: 'EMAIL_NOT_VERIFIED', status: 403 });
+        throw error;
+      }
+      const r = await api<{ token?: string; mfaRequired?: boolean; mfaTicket?: string }>('/auth/neon/session', { method: 'POST', body: { accessToken: neon.jwt } });
       if (r.mfaRequired) return { mfaTicket: r.mfaTicket };
-      await apply(r.token!);
+      if (!r.token) throw new Error('The server did not create your OLISKEY session. Try again.');
+      await apply(r.token);
       return {};
     },
     signInWithCode: async (mfaTicket, code) => {
@@ -81,12 +89,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await apply(r.token);
     },
     setSession: (t) => apply(t),
-    register: async (fullName, email, password, inviteCode) => {
-      const r = await api<{ token: string }>('/auth/register', { method: 'POST', body: { fullName, email, password, inviteCode: inviteCode || undefined } });
+    register: async (fullName, email, password) => {
+      const neon = await neonSignUpEmail({ name: fullName, email, password });
+      if (!neon.jwt) return { needsVerification: true };
+      const r = await api<{ token: string }>('/auth/neon/session', { method: 'POST', body: { accessToken: neon.jwt } });
       await apply(r.token);
+      return { needsVerification: false };
     },
     // this device stops getting this person's alerts
-    signOut: async () => { await turnOffPush().catch(() => {}); await apply(null); },
+    signOut: async () => { await turnOffPush().catch(() => {}); await neonSignOut(); await apply(null); },
   }), [ready, token, apply]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

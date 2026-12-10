@@ -35,7 +35,7 @@ Configuration lives in `deploy/oracle/`:
 ## Create the Always Free VM
 
 1. Create or sign in to an Oracle Cloud Free Tier account: https://www.oracle.com/cloud/free/
-2. Choose the home region carefully. Always Free A1 compute must be created in the tenancy's home region.
+2. Choose the home region carefully. Always Free A1 compute must be created in the tenancy's home region. Because Neon is in AWS eu-west-2 (London), prefer Oracle UK South/London if it is offered as your home region and A1 capacity is available; otherwise choose the nearest available EU region. Do not choose a paid shape just to get capacity.
 3. Create an Ubuntu 24.04 ARM64 VM using the VM.Standard.A1.Flex shape. Keep the total allocation at or below **2 OCPUs and 12 GB RAM**. The minimum boot volume is 47 GB. Oracle currently includes 200 GB total boot/block storage in the home region; keep the total across all volumes and backups inside the published Always Free limits. Confirm the console labels the compute and storage as **Always Free eligible** before creating it.
 4. Assign a public IPv4 address and add your own SSH public key. Do not enable password-based SSH.
 5. In the VM's Network Security Group or subnet security list, allow inbound TCP 22 from your trusted IP, and TCP 80/443 for the web service. Do not expose port 3311 publicly.

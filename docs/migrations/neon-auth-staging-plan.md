@@ -151,3 +151,11 @@ The earlier audit blocker is closed. Remaining database blocker is transferring 
 - Sign-up verification emails are on, verification uses a 6-digit OTP, and users must verify before signing in.
 - This is required because the backend only links an OLISKEY UUID after the matching Neon Auth account is verified. The current shared Neon email sender is for staging; production still needs a custom SMTP setup before cutover.
 - Trusted origins remain empty until a real staging app URL is available. Google remains a placeholder until the owner enters OAuth credentials directly in Neon.
+
+
+## Critical UUID identity-map correction
+Neon Managed Auth user IDs are UUIDs, just like the legacy OLISKEY IDs. The first draft of `auth.uid()` checked for a UUID before checking the identity map, which would have returned the Neon UUID instead of the user's original OLISKEY UUID. This is now corrected in `001_identity_compat.sql` and applied to the clean staging branch: `auth.uid()` checks `app_private.neon_auth_identity` first, then falls back to a direct UUID subject for existing app-issued JWTs.
+- Verified on the actual clean Neon branch with a transaction using a fake Neon UUID and a different fake OLISKEY UUID.
+- Confirmed Neon UUID subject resolves to the legacy OLISKEY UUID.
+- Confirmed app-issued UUID subject still resolves directly.
+- Test rows were deleted inside the same transaction. No real users or production rows were touched.

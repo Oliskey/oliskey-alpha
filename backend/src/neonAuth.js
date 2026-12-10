@@ -79,7 +79,8 @@ export async function resolveNeonIdentity(token) {
          join auth.users u on u.id = i.app_user_id
          left join profiles p on p.id = u.id
         where i.neon_auth_user_id = $1
-          and lower(u.email) = $2`,
+          and lower(u.email) = $2
+          and p.deleted_at is null`,
       [identity.neonUserId, identity.email],
     );
 
@@ -130,7 +131,8 @@ export async function resolveNeonIdentity(token) {
          left join profiles p on p.id = u.id
         where i.neon_auth_user_id = $1
           and i.app_user_id = $2
-          and lower(u.email) = $3`,
+          and lower(u.email) = $3
+          and p.deleted_at is null`,
       [identity.neonUserId, appUserId, identity.email],
     );
     if (!linked.rows[0]) {

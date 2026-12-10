@@ -1,0 +1,75 @@
+# Render staging target for OLISKEY Alpha.
+# Import this Blueprint only after the Neon data restore and backend validation gates pass.
+# No production service is created or changed by committing this file.
+services:
+  - type: web
+    name: oliskey-alpha-staging
+    runtime: docker
+    plan: 2c-4g
+    region: frankfurt
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    autoDeployTrigger: off
+    healthCheckPath: /health
+    maxShutdownDelaySeconds: 120
+    disk:
+      name: oliskey-alpha-data
+      mountPath: /data
+      sizeGB: 5
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: TRUST_PROXY
+        value: "1"
+      - key: DB_POOL_MAX
+        value: "10"
+      - key: LOCALAPPDATA
+        value: /data
+      - key: INTEL_PYTHON
+        value: /usr/local/bin/python
+      - key: PYTHONUNBUFFERED
+        value: "1"
+      - key: AUTH_PROVIDER
+        value: neon
+      - key: DATABASE_URL
+        sync: false
+      - key: APP_JWT_SECRET
+        sync: false
+      - key: NEON_AUTH_BASE_URL
+        value: https://ep-cool-frog-bj38edhb.neonauth.c-3.eu-west-2.aws.neon.tech/oliskey_alpha/auth
+      - key: NEON_AUTH_JWKS_URL
+        value: https://ep-cool-frog-bj38edhb.neonauth.c-3.eu-west-2.aws.neon.tech/oliskey_alpha/auth/.well-known/jwks.json
+      - key: ALLOWED_ORIGINS
+        value: https://alpha.oliskey.com
+      - key: TRADING_CREDENTIALS_KEYS
+        sync: false
+      - key: TRADING_CREDENTIALS_ACTIVE
+        sync: false
+      - key: PAYSTACK_SECRET_KEY
+        sync: false
+      - key: PAYSTACK_CALLBACK_URL
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        sync: false
+      - key: VAPID_PUBLIC_KEY
+        sync: false
+      - key: VAPID_PRIVATE_KEY
+        sync: false
+      - key: FMP_API_KEY
+        sync: false
+      - key: ALPACA_API_KEY
+        sync: false
+      - key: ALPACA_SECRET_KEY
+        sync: false
+      - key: ALPACA_PAPER
+        value: "true"
+      - key: HELIUS_API_KEY
+        sync: false
+      - key: BIRDEYE_API_KEY
+        sync: false
+      - key: COINGECKO_API_KEY
+        sync: false
+      - key: FINVIZ_API_KEY
+        sync: false

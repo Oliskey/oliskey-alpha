@@ -85,14 +85,14 @@ The backend source scan found remaining Supabase Auth compatibility dependencies
 - `backend/src/trading/vault.js`: exchange credentials use app-managed AES-256-GCM keys from environment variables. This is not a dependency on Supabase Vault; retain the same key set for decryption.
 
 ## Compatibility decision to preserve app data IDs
-The existing application uses UUID IDs as the person key across profiles, accounts, trades, transactions, and audit columns. To avoid rewriting every financial ownership key and risking orphaned history, the staging implementation should preserve those UUIDs as the stable OLISKEY app-person IDs. A private mapping will link each stable app UUID to a Neon Auth user ID (string). The compatibility `auth.users` table, if retained, must be app-owned and contain only the minimal identity fields required by existing joins; it must not imitate or be confused with the managed `neon_auth` schema. The backend must derive the mapping only from a server-verified Neon session. A client-supplied app UUID is never proof of identity.
+The existing application uses UUID IDs as the person key across profiles, accounts, trades, transactions, and audit columns. To avoid rewriting every financial ownership key and risking orphaned history, the staging implementation should preserve those UUIDs as the stable OLISKEY app-person IDs. A private mapping links each stable app UUID to a Neon Auth user ID. The compatibility `auth.users` table is app-owned and mirrors the 35-column legacy source layout only so the old user rows and foreign keys can be restored; it is not the managed `neon_auth` schema. The backend must derive the mapping only from a server-verified Neon session. A client-supplied app UUID is never proof of identity.
 
 The final SQL and adapter must be tested against Neon Auth's actual session-token format and documented verification flow before rollout. Do not deploy a guessed JWT verifier or accept the app's own JWT as proof of a Neon session.
 
 ## Work still blocked by source-side material / owner-only setup
 - The full source database archive is on the owner's Android phone, not accessible through the connected Neon or GitHub tools. The actual data restore cannot happen until that phone-side archive is transferred to the clean staging branch.
 - Google OAuth client ID and secret must be entered by the owner directly into Neon; they must not be sent in chat.
-- A Render staging Blueprint has been added to `render.yaml`, but no Render service has been created or deployed. The owner must connect/approve the Render workspace before hosting can move.
+- Oracle Always Free A1 has been selected for staging. Deployment files and setup notes are committed, but the owner must create the OCI account/VM and staging DNS before the backend can be deployed.
 - The read-only source audit has now been completed directly against Supabase. The 11 MB archive is still required for a full-fidelity restore.
 
 

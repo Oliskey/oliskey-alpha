@@ -1,0 +1,55 @@
+name: Alpha Neon migration preflight
+
+on:
+  push:
+    paths:
+      - ".github/workflows/neon-preflight.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+
+      - name: Check both database connections without exposing credentials
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$SUPABASE_DB_URL" || { echo "::error::SUPABASE_DB_URL is missing"; exit 1; }
+          test -n "$NEON_DATABASE_URL" || { echo "::error::NEON_DATABASE_URL is missing"; exit 1; }
+
+          echo "Checking Supabase source..."
+          psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -X -Atc \
+            "select 'source=' || current_database() || ', postgres=' || current_setting('server_version');"
+
+          echo "Checking Neon destination..."
+          psql "$NEON_DATABASE_URL" -v ON_ERROR_STOP=1 -X -Atc \
+            "select 'destination=' || current_database() || ', postgres=' || current_setting('server_version');"
+
+      - name: Inventory application schemas and table estimates
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          SQL="select schemaname || '.' || relname || ' | estimated_rows=' || n_live_tup from pg_stat_user_tables where schemaname in ('public','trading','intel') order by schemaname, relname;"
+          echo "SOURCE inventory (row counts are PostgreSQL estimates, not exact counts):"
+          psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -X -P pager=off -c "$SQL"
+          echo "NEON inventory (row counts are PostgreSQL estimates, not exact counts):"
+          psql "$NEON_DATABASE_URL" -v ON_ERROR_STOP=1 -X -P pager=off -c "$SQL"
+
+          echo "Checking whether the Neon destination already has application tables..."
+          psql "$NEON_DATABASE_URL" -v ON_ERROR_STOP=1 -X -Atc \
+            "select count(*) from information_schema.tables where table_schema in ('public','trading','intel') and table_type='BASE TABLE';"

@@ -10,7 +10,7 @@
 - PostgreSQL 17.11; 70 application tables across `public`, `trading`, and `intel`. Exact live-source row counts captured on 2026-12-10 are recorded in `database/neon/source-row-counts-2026-12-10.csv` for restore validation. The largest tables are `public.quote_ticks` (1,155,742 rows) and `intel.bars` (377,285 rows).
 - 15 Supabase Auth users; 7 bcrypt password hashes and 8 users without a password hash.
 - 31 RLS policies depend on `auth.uid()`.
-- 29 foreign keys point to `auth.users`, including `profiles.id` and trading ownership/audit columns.
+- 19 of the 70 application foreign keys point to `auth.users`, including `profiles.id` and trading ownership/audit columns.
 - `supabase_vault` is installed but unused by application functions; `vault.secrets` is empty, so the extension is excluded from the Neon restore.
 - Storage buckets and objects both report zero.
 - High-volume tables include `public.quote_ticks` (1,155,742 rows) and `intel.bars` (377,285 rows).

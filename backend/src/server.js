@@ -31,7 +31,7 @@ import { intelRouter, signalRouter, startIntel, startPaperTrading, startSignalAl
 import { pushRouter } from './webPush.js';
 import { spotRouter } from './routes/spot.js';
 import { KillSwitch } from './spot/risk.js';
-import { whenLeader } from './leader.js';
+import { whenLeader, leader } from './leader.js';
 import { setNotifyPush } from './notify.js';
 
 const PORT = Number(process.env.PORT) || 3311;
@@ -66,6 +66,7 @@ const closeDown = async () => {
   try { await engine.save(PRICE_SNAPSHOT); }
   catch (error) { console.error('price snapshot save during shutdown failed', error.message); }
   try { stream?.close(); } catch (error) { console.error('WebSocket shutdown failed', error.message); }
+  try { await leader.release?.(); } catch (error) { console.error('leader lock release failed', error.message); }
   if (server?.listening) {
     server.close(() => process.exit(0));
     setTimeout(() => process.exit(1), 25_000);

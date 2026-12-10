@@ -94,3 +94,13 @@ The final SQL and adapter must be tested against Neon Auth's actual session-toke
 - Google OAuth client ID and secret must be entered by the owner directly into Neon; they must not be sent in chat.
 - A persistent backend hosting provider and its project/account access are not yet confirmed. The app's Node server requires a long-running process and WebSocket support.
 - The corrected function/trigger/view audit must run against the source dump or source database; the connected tools cannot query Supabase directly. Do not claim that audit is complete.
+
+
+## Neon clean-branch bootstrap executed and verified
+- Applied `database/neon/001_identity_compat.sql` to `alpha-migration-clean` only.
+- Created an app-owned compatibility `auth.users` table, private `app_private.neon_auth_identity` mapping table, and compatibility `auth.uid()`, `auth.jwt()`, and `auth.role()` functions.
+- Created the compatibility Postgres roles `anon`, `authenticated`, and `service_role` where absent. No grants were opened on user identity tables.
+- Verified that the clean branch still contains the managed `neon_auth` tables separately from the app-owned compatibility schema.
+- Ran a temporary identity-map test using a fake test identity inside a SQL block; mapping and role claims passed, and the temporary rows were deleted in the same block.
+- Verified that an anonymous request context returns NULL for `auth.uid()` and an empty JWT object. No application users or trading data have been inserted yet.
+- The compatibility layer does not insert, update, or delete any managed `neon_auth` records.

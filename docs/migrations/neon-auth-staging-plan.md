@@ -135,3 +135,12 @@ The source Supabase project was queried read-only and is healthy (PostgreSQL 17.
 
 ## Corrected source audit result
 The earlier audit blocker is closed. Remaining database blocker is transferring the 11 MB custom-format dump from the owner's phone to the isolated Neon staging branch. Direct read-only Supabase inspection is now available and has been used for the function, trigger, RLS, view, extension, and Vault inventory; it does not replace the archive needed for a full-fidelity bulk restore.
+
+
+## Signup provisioning added (2026-12-10)
+- Added `database/neon/002_neon_signup_provision.sql`. After the application schema is restored, this creates an app-owned transaction function that checks the verified Neon user record (read-only), creates the stable OLISKEY UUID identity and mapping, and reproduces the old signup trigger's profile, DEMO/NGN/USDT accounts, demo ledger entry, and active tasks.
+- The function is executable by `service_role` only; `PUBLIC`, `anon`, and `authenticated` cannot call it.
+- The backend adapter now handles both cases: first verified login links an imported legacy user by verified email, while a new verified Neon user is provisioned through the SQL function. It never accepts an app UUID from the client.
+- `POST /auth/neon/session` exchanges the Neon token for the existing OLISKEY app JWT and keeps the admin TOTP gate. New signups also preserve the invite-code and welcome-notification behavior.
+- `GET /auth/config` now exposes the staging Neon Auth base URL when `AUTH_PROVIDER=neon`. The app frontend has not yet been switched; the old Supabase login and Google callback are still active until the native/web flow is implemented and tested.
+- The SQL provisioning function cannot be applied or tested until the 70 application tables are restored. Do not set `AUTH_PROVIDER=neon` yet.

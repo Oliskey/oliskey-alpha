@@ -58,7 +58,7 @@
 ## Additional staging inspection (2026-12-10)
 - The clean branch is ready and currently contains only the managed `neon_auth` schema; the application schemas have not been imported. No application data has been copied.
 - Managed Auth currently has email/password enabled, signup allowed, email verification off, shared Neon email sender, and a Google provider placeholder with no client credentials. Trusted origins are empty; localhost is allowed. Do not add production origins to this test branch.
-- The current app's mobile/web auth context stores the backend-issued app JWT. Google callback currently expects a Supabase access token in the URL fragment; the frontend must be changed to use the Neon Managed Auth browser flow and pass a valid Neon session/token to the backend.
+- The app uses a backend-issued OLISKEY app JWT after Neon Managed Auth verification. The email/password, email OTP verification, and password-reset screens now call the staged `app/src/lib/neonAuth.ts` client. Google OAuth is not yet complete; the old Google callback must not be treated as migrated.
 - The current backend auth routes query `auth.users` for email/password metadata and use Supabase REST for signup, login, OAuth, password changes, and recovery. Those paths all need replacing; a database URL swap is not sufficient.
 - The app uses UUID user IDs in its profile and trading ownership model, while Managed Better Auth's user IDs are provider-generated strings. Do not assume they can be forced to match. Preferred safe compatibility design to validate: keep the existing UUID as the stable app-person ID, add a private mapping from that UUID to the Neon Auth user ID, and issue the existing app JWT only after the backend verifies a real Neon Auth session and resolves that mapping. This avoids changing the owner UUID on every ledger/trade row. Never let a client supply either ID as proof of identity.
 - The app has an AES-256-GCM exchange-credential vault in `backend/src/trading/vault.js`; the key material is held in backend environment secrets, not Supabase Vault. Keep the original encryption keys unchanged during migration and verify decrypt/re-encrypt tests before any hosting move.
@@ -162,18 +162,18 @@ Neon Managed Auth user IDs are UUIDs, just like the legacy OLISKEY IDs. The firs
 
 
 ## Expo frontend auth work
-- Added `app/src/lib/neonAuth.ts`: calls Managed Auth over HTTPS, stores native session cookies/JWTs in Expo SecureStore, uses browser cookies on web, and supports email sign-up/sign-in, email OTP verification, sign-out, and password-reset links.
+- Added `app/src/lib/neonAuth.ts`: calls Managed Auth over HTTPS, stores native session cookies/JWTs in Expo SecureStore, uses browser cookies on web, and supports email sign-up/sign-in, email OTP verification, sign-out, and OTP password reset. Neon docs confirm JWTs use EdDSA, 15-minute expiry, and issuer/audience equal to the auth URL origin.
 - Updated `AuthContext` to exchange a verified Neon JWT for the stable OLISKEY app JWT. The app continues using its existing API/WebSocket token, so trading API authorization and admin TOTP remain app-controlled.
-- Added an email verification screen and changed password reset to Neon Auth's reset-link flow.
+- Added an email verification screen and changed password reset to Neon Auth Email OTP endpoints. The actual API response/session token shape still needs live staging verification.
 - The first-login instructions tell existing users to use the same email and choose a new password; verified email links them to their old OLISKEY UUID. Existing Supabase password hashes are not reused.
 - **Not yet complete:** Google OAuth still needs the official Neon Auth client wrapper on web, and the app's end-to-end email/OTP/reset flows have not been tested against a deployed staging backend. Do not merge or cut over yet.
 - The connected GitHub Actions runs on both `main` and the migration branch are currently failing; job logs were unavailable through the connected GitHub log action, so the cause is still unknown. Treat all new code as unverified until lint/typecheck/tests are run successfully.
 
-## Backend hosting decision gate
-- The Neon project is in AWS `eu-west-2` (London). Neon Functions are currently not offered in that region, so they cannot host this backend without moving the database to another region.
-- The OLISKEY backend is a persistent Node/Express service with WebSockets and trading jobs. A persistent host is required; a short-lived serverless API is not a safe replacement.
-- **Recommendation for approval:** Render Frankfurt, with a persistent web service for the API/WebSockets and a separate background worker only if the trading-job lifecycle is split. Render documents inbound WebSocket support and continuously running background workers. The database remains in Neon; this is only the application compute host.
-- No Render service has been created, no Railway service has been changed, and no production environment variables have been moved.
+## Backend hosting decision — Oracle Cloud Always Free
+- The Neon project is in AWS `eu-west-2` (London). The app backend cannot be replaced by a request-only/serverless function because it runs persistent WebSockets, price, settlement, trading and Intel workers.
+- User requested a backend that can remain free after any 30-day promotional trial. Oracle OCI Always Free A1 is the chosen staging target: up to 2 OCPUs and 12 GB RAM in the home region, within its free limits. Oracle may reclaim idle instances and A1 capacity may be unavailable; this is not a guaranteed uptime service.
+- Added `deploy/oracle/docker-compose.yml`, `deploy/oracle/Caddyfile`, `deploy/oracle/.env.example`, and `docs/migrations/oracle-always-free-backend.md`. The Compose setup builds the existing root Dockerfile on ARM64, runs one persistent Alpha service, exposes it only to Caddy, supports WebSockets/HTTPS, and persists `/data` in a Docker volume.
+- Staging hostname is `alpha-staging.oliskey.com`; production hostname, Railway and Vercel remain untouched. No OCI account or VM has been created from this chat.
 
 
 ## Email OTP and password-reset adjustment
@@ -185,10 +185,10 @@ Neon Managed Auth user IDs are UUIDs, just like the legacy OLISKEY IDs. The firs
 ## Persistent-host readiness changes
 - Added a graceful shutdown path: save the price snapshot, close WebSocket clients, release the Postgres leader advisory lock, then close the HTTP server. A 25-second forced-exit guard prevents a stuck shutdown.
 - Added `SPOT_KILL_SWITCH` so the kill-switch file can be placed on a persistent volume, and added `RENDER_GIT_COMMIT` to the health response's commit marker.
-- The backend can use a Render persistent disk mounted at `/data` with `PRICE_SNAPSHOT=/data/prices.bin` and `SPOT_KILL_SWITCH=/data/spot-kill-switch.json`. This is configuration guidance only; no host or disk has been provisioned.
+- The backend stores price history and AI Spot kill-switch state under `/data`; the Oracle Docker Compose volume persists this data across container restarts and VM reboots. No VM has been provisioned yet.
 
 
-## Backend hosting migration — Railway to Render (prepared, not deployed)
+## Backend hosting migration — Railway to Oracle Always Free (prepared, not deployed)
 - Current live backend is still on Railway. No Railway service, domain, environment variable, or deployment has been changed or stopped.
 - The repository already builds the full app and API in the root `Dockerfile`. It runs one long-lived Node process with Express, WebSockets at `/stream`, price engine, trade settlement, order execution, AI/Intel workers and scheduled reconciliation.
 - The server also persists its price snapshot and AI Spot kill-switch state on disk. The existing Docker image sets `LOCALAPPDATA=/data`, so the replacement host must mount a persistent disk at exactly `/data`.
@@ -196,14 +196,14 @@ Neon Managed Auth user IDs are UUIDs, just like the legacy OLISKEY IDs. The firs
 - Render officially supports WebSocket connections on web services and persistent disks on paid web services. A disk is limited to one service instance and disables zero-downtime deploys; this blueprint intentionally uses one instance because the app stores state on disk. Render also spins down free web services after inactivity, so a free plan is unsuitable for this always-on trading backend.
 - The Docker image already handles SIGTERM by saving the price snapshot, closing WebSockets and releasing the Postgres advisory leader lock. The server listens on the host-provided `PORT` and exposes `/health`.
 - Added support for a dedicated `APP_JWT_SECRET`, retaining `SUPABASE_JWT_SECRET` as a temporary fallback so the current deployment is not broken by this code change.
-- **Not yet done:** Render workspace connection, service creation, secret entry, persistent disk provisioning, staging deployment, health/WebSocket/worker tests, DNS switch, or Railway shutdown. Do not import the Blueprint or change DNS until Neon data and auth validation pass.
+- **Not yet done:** OCI account/VM setup, DNS for the staging subdomain, secret entry, Docker build, staging deployment, health/WebSocket/worker tests, production DNS switch, or Railway shutdown. Do not change production DNS until Neon data and auth validation pass.
 - Before cutover, keep the existing trading credential encryption keys exactly unchanged. Never rotate `TRADING_CREDENTIALS_KEYS` during a host move; verify the existing encrypted exchange credentials decrypt on the new host first.
 
 ### Hosting cutover order
 1. Restore and validate the database on the isolated Neon branch.
 2. Finish Neon Auth frontend/backend integration and test the full suite.
-3. Owner connects the Render workspace and approves the paid service/disk.
-4. Create Render staging using `render.yaml`; enter secrets directly in Render, not ChatGPT.
+3. Owner creates an OCI Always Free A1 VM and confirms every selected resource is labelled Always Free eligible.
+4. Deploy staging from `deploy/oracle/`; enter secrets only in the VM's `.env` file, never in chat or Git.
 5. Test `/health`, REST login, WebSockets, price feed, settlement, order reconciliation, AI workers, Paystack webhook signature, admin MFA, kill-switch persistence, price-snapshot persistence and encrypted exchange-key decryption.
 6. Keep Railway running while staging is tested. Switch `alpha.oliskey.com` only after every test passes and the owner approves the cutover.
 7. Observe the new host before removing the Railway service. Never delete Railway first.

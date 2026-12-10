@@ -35,6 +35,7 @@ test('Neon access tokens are verified against the configured JWKS and issuer', a
   })
     .setProtectedHeader({ alg: 'EdDSA', kid: jwk.kid })
     .setIssuer(origin)
+    .setAudience(origin)
     .setSubject('neon-user-123')
     .setIssuedAt()
     .setExpirationTime('2m')

@@ -225,11 +225,11 @@ awk -F, '
   NR==FNR { if (FNR>1) expected[$1]=$2; next }
   {
     if (expected[$1] != $2) {
-      if ($1 ~ /^intel\\./ || $1 == "public.quote_ticks" || $1 == "public.notifications" || $1 == "public.signal_alerts" || $1 == "trading.system_events" || $1 == "trading.security_audit_logs") {
-        printf "LIVE_DATA_DRIFT %s baseline=%s restored=%s\\n", $1, expected[$1], $2
+      if ($1 ~ /^intel\./ || $1 == "public.quote_ticks" || $1 == "public.notifications" || $1 == "public.signal_alerts" || $1 == "trading.system_events" || $1 == "trading.security_audit_logs") {
+        printf "LIVE_DATA_DRIFT %s baseline=%s restored=%s\n", $1, expected[$1], $2
         dynamic=1
       } else {
-        printf "CORE_COUNT_DIFFERENCE %s baseline=%s restored=%s\\n", $1, expected[$1], $2
+        printf "CORE_COUNT_DIFFERENCE %s baseline=%s restored=%s\n", $1, expected[$1], $2
         core=1
       }
     }

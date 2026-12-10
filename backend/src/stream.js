@@ -55,5 +55,11 @@ export function createStream(server, engine, assetIds) {
     push(userId, payload) {
       for (const ws of byUser.get(userId) ?? []) send(ws, payload);
     },
+    close() {
+      for (const ws of wss.clients) {
+        try { ws.close(1001, 'Server is restarting'); } catch { ws.terminate(); }
+      }
+      wss.close();
+    },
   };
 }

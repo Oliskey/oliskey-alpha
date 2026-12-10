@@ -3,6 +3,7 @@ import { router } from 'expo-router';
 import { AuthError, AuthField, AuthShell, QuietButton, SwitchLine } from '@/components/AuthShell';
 import { GoogleButton } from '@/components/GoogleButton';
 import { useAuth } from '@/context/AuthContext';
+import { neonSendVerificationOtp } from '@/lib/neonAuth';
 import { Button } from '@/ui/Button';
 
 export default function Login() {
@@ -20,7 +21,21 @@ export default function Login() {
     try {
       const r = await signIn(email.trim(), password);
       if (r.mfaTicket) setTicket(r.mfaTicket);
-    } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+    } catch (e) {
+      const err = e as { message?: string; code?: string; status?: number };
+      if (String(err.code ?? '').toLowerCase().includes('email_not_verified') || /email.*not verified/i.test(err.message ?? '')) {
+        try {
+          await neonSendVerificationOtp(email.trim());
+          router.push({ pathname: '/verify', params: { email: email.trim() } });
+        } catch (sendError) {
+          setError((sendError as Error).message);
+        }
+      } else if (err.status === 401 || String(err.code ?? '').toLowerCase().includes('invalid_email_or_password')) {
+        setError('First sign-in after the move? Create an account with the same email and choose a new password. If you already did that, reset your password.');
+      } else {
+        setError(err.message ?? 'Sign-in failed. Try again.');
+      }
+    } finally { setBusy(false); }
   };
   const submitCode = async () => {
     if (!/^\d{6}$/.test(code)) return setError('Enter the 6-digit code from your authenticator app.');

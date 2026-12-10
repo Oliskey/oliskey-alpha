@@ -31,17 +31,21 @@ export default function Register() {
     setErrors(e);
     if (Object.keys(e).length) return;
     setBusy(true);
-    try { await register(form.fullName.trim(), form.email.trim(), form.password, form.inviteCode.trim()); }
+    try {
+      const result = await register(form.fullName.trim(), form.email.trim(), form.password, form.inviteCode.trim());
+      if (result.needsVerification) router.replace({ pathname: '/verify', params: { email: form.email.trim(), invite: form.inviteCode.trim() } });
+      else router.replace('/');
+    }
     catch (err) {
       // a second sign-up never changes the password: point to signing in with the first one, or resetting it
-      setTaken((err as { status?: number }).status === 409);
+      setTaken([409, 422].includes((err as { status?: number }).status ?? 0) || /already exists|already registered/i.test((err as Error).message));
       setErrors({ server: (err as Error).message });
     }
     finally { setBusy(false); }
   };
 
   return (
-    <AuthShell title="Create your account" subtitle="You start with α10,000 in demo funds to practise with.">
+    <AuthShell title="Create your account" subtitle="Already used Alpha? Use the same email and choose a new password to reconnect your old account. New users start with α10,000 demo funds.">
       {errors.server ? <AuthError>{errors.server}</AuthError> : null}
       {errors.server && taken ? (
         <View style={{ gap: 10 }}>

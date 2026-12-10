@@ -4,6 +4,7 @@ import { rateLimit } from 'express-rate-limit';
 import { pool } from '../db.js';
 import { DUMMY_HASH, hashPassword, requireAuth, signMfaTicket, signToken, verifyMfaTicket, verifyPassword } from '../auth.js';
 import { newSecret, otpauthUrl, verifyCode } from '../totp.js';
+import { resolveNeonIdentity } from '../neonAuth.js';
 import { createUser, googleSignInUrl, passwordIsRight, sendReset, setPassword, usingSupabase, userFromResetCode, userFromResetToken, userFromToken } from '../supabaseAuth.js';
 
 export const authRouter = Router();
@@ -15,6 +16,7 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 // so auto-promoting an email would let whoever registers it first become admin).
 
 authRouter.post('/register', async (req, res) => {
+  if (process.env.AUTH_PROVIDER === 'neon') return res.status(410).json({ error: 'Use Neon Managed Auth to create an account.' });
   const fullName = String(req.body?.fullName ?? '').trim();
   const email = String(req.body?.email ?? '').trim().toLowerCase();
   const password = String(req.body?.password ?? '');
@@ -46,6 +48,7 @@ authRouter.post('/register', async (req, res) => {
 });
 
 authRouter.post('/login', async (req, res) => {
+  if (process.env.AUTH_PROVIDER === 'neon') return res.status(410).json({ error: 'Use Neon Managed Auth to sign in.' });
   const email = String(req.body?.email ?? '').trim().toLowerCase();
   const password = String(req.body?.password ?? '');
   const { rows } = await pool.query(
@@ -70,7 +73,10 @@ authRouter.get('/config', (req, res) => {
   const own = `${req.protocol}://${req.get('host')}`;
   const from = String(req.query.from ?? '');
   const allowed = (process.env.ALLOWED_ORIGINS || '').split(',').map((s) => s.trim());
-  res.json({ googleUrl: on ? googleSignInUrl(`${allowed.includes(from) ? from : own}/`) : null });
+  res.json({
+    googleUrl: on ? googleSignInUrl(`${allowed.includes(from) ? from : own}/`) : null,
+    neonAuthUrl: process.env.AUTH_PROVIDER === 'neon' ? process.env.NEON_AUTH_BASE_URL || null : null,
+  });
 });
 
 // Back from Google: Supabase gave the browser a token. It is only trusted once Supabase confirms whose it is.
@@ -83,6 +89,22 @@ authRouter.post('/oauth', async (req, res) => {
      from auth.users u left join profiles p on p.id = u.id where u.id = $1`, [who.id]);
   if (!rows[0]) return res.status(401).json({ error: 'Google sign-in did not complete. Please try again.' });
   await sendSession(res, rows[0]);
+});
+
+// Exchange a verified Neon Managed Auth access token for the app's stable-UUID session.
+// The client cannot choose an OLISKEY user ID; the adapter resolves it from the verified Neon subject.
+authRouter.post('/neon/session', async (req, res) => {
+  const user = await resolveNeonIdentity(String(req.body?.accessToken ?? ''));
+  if (!user) return res.status(401).json({ error: 'Sign-in could not be linked to an OLISKEY account. Check that your email is verified and try again.' });
+  if (user.created) {
+    const inviteCode = typeof req.body?.inviteCode === 'string' ? req.body.inviteCode.slice(0, 16) : '';
+    if (inviteCode) {
+      try { await pool.query('select set_referrer($1, $2)', [user.id, inviteCode]); }
+      catch (error) { console.warn('Neon signup referral code was not applied:', error.message); }
+    }
+    void notify(user.id, 'platform', 'Welcome to Oliskey Alpha', 'Your demo account has α10,000 to practise with. No real money is involved.', '/terminal');
+  }
+  await sendSession(res, user);
 });
 
 authRouter.post('/login/mfa', async (req, res) => {
@@ -129,6 +151,7 @@ async function checkCode(userId, code, mustBeEnabled) {
 }
 
 authRouter.post('/change-password', requireAuth, async (req, res) => {
+  if (process.env.AUTH_PROVIDER === 'neon') return res.status(410).json({ error: 'Use Neon Managed Auth password settings.' });
   const current = String(req.body?.currentPassword ?? '');
   const next = String(req.body?.newPassword ?? '');
   if (next.length < 8) return res.status(400).json({ error: 'New password must be at least 8 characters.' });
@@ -149,6 +172,7 @@ function siteOf(req) {
 
 // Forgot password: Supabase emails a link to /reset. The answer is the same whether or not the email has an account.
 authRouter.post('/forgot', async (req, res) => {
+  if (process.env.AUTH_PROVIDER === 'neon') return res.status(410).json({ error: 'Use the Neon email password-reset flow.' });
   if (!usingSupabase()) return res.status(501).json({ error: 'Password reset by email is not available here. Contact support to reset your password.' });
   const email = String(req.body?.email ?? '').trim().toLowerCase();
   if (!EMAIL.test(email)) return res.status(400).json({ error: 'Enter a valid email address.' });
@@ -167,6 +191,7 @@ const codeLocked = (email) => recent(email).length >= CODE_TRIES;
 const codeMissed = (email) => { wrongCodes.set(email, [...recent(email), Date.now()]); if (wrongCodes.size > 10_000) wrongCodes.clear(); };
 
 authRouter.post('/reset', async (req, res) => {
+  if (process.env.AUTH_PROVIDER === 'neon') return res.status(410).json({ error: 'Use the Neon email password-reset flow.' });
   if (!usingSupabase()) return res.status(404).json({ error: 'Not available.' });
   const password = String(req.body?.password ?? '');
   if (password.length < 8) return res.status(400).json({ error: 'Use at least 8 characters.' });

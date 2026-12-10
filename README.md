@@ -31,7 +31,7 @@ npm run db:test      # check the money rules
 
 Copy `backend/.env.example` to `backend/.env` before the first run. `SUPABASE_JWT_SECRET` must be a random
 string of at least 32 characters. Make an admin with `npm run db:admin -- <email>`; admins must turn on 2-step login (Profile) before admin tools open.
-On Render/Railway set `TRUST_PROXY=1`.
+On a hosted reverse proxy (Caddy, Railway, or similar), set `TRUST_PROXY=1`.
 For live-reload while coding the app: `npm run app:dev` (Expo dev server; set `EXPO_PUBLIC_API_URL=http://localhost:3311` in app/.env).
 
 Make yourself an admin (after registering in the app): `npm run db:admin -- you@example.com`
@@ -42,11 +42,14 @@ and scan the QR code.
 
 ## Deploy
 
-### Backend (Render or Railway: needs an always-on server for WebSockets, not serverless)
-1. New Web Service from this repo, root directory `backend`, start command `npm start`, Node 22.13 or newer.
-2. Environment: `DATABASE_URL` (hosted Supabase direct connection string), `SUPABASE_JWT_SECRET`
-   (Supabase project's JWT secret), `ALLOWED_ORIGINS` (your web app URL), `PAYSTACK_*`, `GEMINI_*`.
-3. Run `supabase/migrations/*.sql` in order in the Supabase SQL editor (NOT `supabase/local`).
+### Backend (Oracle Cloud Always Free staging; Railway remains live until cutover)
+The backend needs a persistent Node process for WebSockets, price feeds, settlement, trading jobs and the Python Intel engine. The prepared staging host is an Oracle Cloud Always Free ARM VM, not a short trial or a sleeping serverless function.
+
+1. Read `docs/migrations/oracle-always-free-backend.md` before creating anything. Use only the VM shape and storage labelled **Always Free eligible**.
+2. The deployment files are in `deploy/oracle/`: Docker Compose, Caddy HTTPS reverse proxy, and a secrets-free `.env.example`.
+3. Use `alpha-staging.oliskey.com` for staging. Do not change the production hostname or stop Railway until the database, auth, trading, WebSocket, restart and encryption tests pass.
+4. Keep the real `.env` on the VM only. Never commit secrets. Preserve the exact existing `TRADING_CREDENTIALS_KEYS` and `TRADING_CREDENTIALS_ACTIVE` values when the production backend is eventually moved.
+5. Oracle Always Free has capacity and idle-reclamation limits; it is not a guaranteed uptime service. Do not select paid compute, load balancers, or storage by accident.
 
 ### Web (Vercel)
 1. `npx expo export -p web` inside `app/` produces `app/dist` (single-page app).

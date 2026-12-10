@@ -38,7 +38,7 @@ export default function Register() {
     }
     catch (err) {
       // a second sign-up never changes the password: point to signing in with the first one, or resetting it
-      setTaken((err as { status?: number }).status === 409);
+      setTaken([409, 422].includes((err as { status?: number }).status ?? 0) || /already exists|already registered/i.test((err as Error).message));
       setErrors({ server: (err as Error).message });
     }
     finally { setBusy(false); }

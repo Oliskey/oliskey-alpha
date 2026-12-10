@@ -44,6 +44,13 @@ case "$NEON_DATABASE_URL" in
   *"sslmode=require"*) ;;
   *) echo "Connection string must include sslmode=require."; exit 1 ;;
 esac
+case "$NEON_DATABASE_URL" in
+  *@*-pooler.*)
+    echo "This is a pooled Neon URL. pg_restore must use the DIRECT (non-pooler) connection string."
+    echo "In Neon Console, open the clean staging branch, choose Connect, select Direct connection, and use that URL here."
+    exit 1
+    ;;
+esac
 
 DB_NAME="$(psql -X -v ON_ERROR_STOP=1 -Atq "$NEON_DATABASE_URL" -c 'select current_database()')"
 [[ "$DB_NAME" == "oliskey_alpha" ]] || { echo "Wrong database: $DB_NAME"; exit 1; }

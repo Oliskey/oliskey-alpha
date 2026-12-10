@@ -124,7 +124,32 @@ BEGIN
    WHERE neon_auth_user_id = v_sub;
   IF FOUND THEN RETURN v_id; END IF;
 
-  IF v_sub ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
+  IF v_sub ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
+  RETURN NULL;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION auth.role()
+RETURNS text
+LANGUAGE sql
+STABLE
+AS $$
+  SELECT COALESCE(
+    NULLIF(current_setting('request.jwt.claim.role', true), ''),
+    NULLIF(auth.jwt() ->> 'role', '')
+  );
+$$;
+
+REVOKE ALL ON FUNCTION auth.jwt() FROM PUBLIC;
+REVOKE ALL ON FUNCTION auth.uid() FROM PUBLIC;
+REVOKE ALL ON FUNCTION auth.role() FROM PUBLIC;
+GRANT USAGE ON SCHEMA auth TO anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION auth.jwt() TO anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION auth.uid() TO anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION auth.role() TO anon, authenticated, service_role;
+
+     AND v_claims ->> 'iss' = 'oliskey-alpha'
+     AND v_claims ->> 'role' = 'authenticated' THEN
     RETURN v_sub::uuid;
   END IF;
   RETURN NULL;

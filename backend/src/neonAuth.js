@@ -3,21 +3,33 @@
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { pool } from './db.js';
 
-const baseUrl = process.env.NEON_AUTH_BASE_URL;
-const jwksUrl = process.env.NEON_AUTH_JWKS_URL;
-if (process.env.AUTH_PROVIDER === 'neon' && (!baseUrl || !jwksUrl)) {
-  throw new Error('NEON_AUTH_BASE_URL and NEON_AUTH_JWKS_URL are required when AUTH_PROVIDER=neon');
-}
+let cachedVerifier;
 
-const issuer = baseUrl ? new URL(baseUrl).origin : null;
-const jwks = jwksUrl ? createRemoteJWKSet(new URL(jwksUrl)) : null;
+function getVerifier() {
+  const baseUrl = process.env.NEON_AUTH_BASE_URL;
+  const jwksUrl = process.env.NEON_AUTH_JWKS_URL;
+  if (!baseUrl || !jwksUrl) {
+    if (process.env.AUTH_PROVIDER === 'neon') {
+      throw new Error('NEON_AUTH_BASE_URL and NEON_AUTH_JWKS_URL are required when AUTH_PROVIDER=neon');
+    }
+    return null;
+  }
+  const issuer = new URL(baseUrl).origin;
+  const cacheKey = `${issuer}| ${jwksUrl}`;
+  if (!cachedVerifier || cachedVerifier.cacheKey !== cacheKey) {
+    cachedVerifier = { cacheKey, issuer, jwks: createRemoteJWKSet(new URL(jwksUrl)) };
+  }
+  return cachedVerifier;
+}
 
 /** Verify a short-lived Neon Managed Auth access token using Neon's published JWKS. */
 export async function verifyNeonAccessToken(token) {
-  if (!jwks || !issuer || typeof token !== 'string' || !token) return null;
+  if (typeof token !== 'string' || !token) return null;
+  const verifier = getVerifier();
+  if (!verifier) return null;
   try {
-    const { payload } = await jwtVerify(token, jwks, {
-      issuer,
+    const { payload } = await jwtVerify(token, verifier.jwks, {
+      issuer: verifier.issuer,
       algorithms: ['EdDSA'],
       requiredClaims: ['sub', 'email', 'exp', 'iat'],
     });

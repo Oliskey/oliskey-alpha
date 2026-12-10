@@ -90,7 +90,12 @@ authRouter.post('/oauth', async (req, res) => {
 // The client cannot choose an OLISKEY user ID; the adapter resolves it from the verified Neon subject.
 authRouter.post('/neon/session', async (req, res) => {
   const user = await resolveNeonIdentity(String(req.body?.accessToken ?? ''));
-  if (!user) return res.status(401).json({ error: 'Sign-in could not be linked to an existing OLISKEY account. Check that your email is verified and matches your old account.' });
+  if (!user) return res.status(401).json({ error: 'Sign-in could not be linked to an OLISKEY account. Check that your email is verified and try again.' });
+  if (user.created) {
+    const inviteCode = typeof req.body?.inviteCode === 'string' ? req.body.inviteCode.slice(0, 16) : '';
+    if (inviteCode) await pool.query('select set_referrer($1, $2)', [user.id, inviteCode]);
+    void notify(user.id, 'platform', 'Welcome to Oliskey Alpha', 'Your demo account has α10,000 to practise with. No real money is involved.', '/terminal');
+  }
   await sendSession(res, user);
 });
 

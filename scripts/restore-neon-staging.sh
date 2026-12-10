@@ -115,9 +115,6 @@ echo "Installing the verified-signup provisioner and source-matching role grants
 psql -X -v ON_ERROR_STOP=1 "$NEON_DATABASE_URL" -f "$WORK/002_neon_signup_provision.sql"
 psql -X -v ON_ERROR_STOP=1 "$NEON_DATABASE_URL" -f "$WORK/004_app_grants.sql"
 
-# The backend connects as oliskey_alpha_owner. Include extensions in its default path.
-psql -X -v ON_ERROR_STOP=1 "$NEON_DATABASE_URL" -c 'ALTER ROLE oliskey_alpha_owner IN DATABASE oliskey_alpha SET search_path TO "$user", public, extensions, trading, intel, auth;'
-
 echo "Checking database structure and ownership..."
 STRUCTURE="$(psql -X -v ON_ERROR_STOP=1 -At -F '|' "$NEON_DATABASE_URL" -c "
 select

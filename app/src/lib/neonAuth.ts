@@ -49,13 +49,13 @@ function getOrigin(): string {
   return 'http://localhost:8081';
 }
 
-function saveResponseHeaders(response: Response): void {
+async function saveResponseHeaders(response: Response): Promise<void> {
   const jwt = response.headers.get('set-auth-jwt');
-  if (jwt) void storageSet(JWT_KEY, jwt);
+  if (jwt) await storageSet(JWT_KEY, jwt);
   if (Platform.OS !== 'web') {
     const h = response.headers as Headers & { getSetCookie?: () => string[] };
     const cookies = h.getSetCookie?.() ?? (response.headers.get('set-cookie') ? [response.headers.get('set-cookie')!] : []);
-    if (cookies.length) void storageSet(COOKIE_KEY, cookies.join('; '));
+    if (cookies.length) await storageSet(COOKIE_KEY, cookies.join('; '));
   }
 }
 
@@ -73,7 +73,7 @@ async function authFetch(path: string, init: RequestInit = {}): Promise<Response
     headers,
     credentials: Platform.OS === 'web' ? 'include' : 'omit',
   });
-  saveResponseHeaders(response);
+  await saveResponseHeaders(response);
   return response;
 }
 
@@ -99,9 +99,8 @@ function throwIfFailed(data: any, response: Response): void {
 }
 
 function jwtFrom(data: any): string | null {
-  const headerJwt = null;
   const candidates = [data?.token, data?.session?.token, data?.data?.token, data?.data?.session?.token];
-  return candidates.find((v) => typeof v === 'string' && v.split('.').length === 3) ?? headerJwt;
+  return candidates.find((v) => typeof v === 'string' && v.split('.').length === 3) ?? null;
 }
 
 export type NeonAuthResult = {

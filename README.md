@@ -42,11 +42,14 @@ and scan the QR code.
 
 ## Deploy
 
-### Backend (Render or Railway: needs an always-on server for WebSockets, not serverless)
-1. New Web Service from this repo, root directory `backend`, start command `npm start`, Node 22.13 or newer.
-2. Environment: `DATABASE_URL` (hosted Supabase direct connection string), `SUPABASE_JWT_SECRET`
-   (Supabase project's JWT secret), `ALLOWED_ORIGINS` (your web app URL), `PAYSTACK_*`, `GEMINI_*`.
-3. Run `supabase/migrations/*.sql` in order in the Supabase SQL editor (NOT `supabase/local`).
+### Backend (Render staging target; Railway remains live until cutover)
+The backend is a long-running Docker service: Express API, WebSockets, live price engine, settlement, order processing and AI/Intel workers. Do not deploy it as a serverless function.
+
+1. The root `render.yaml` is the prepared Render Blueprint. It builds from the repository-root `Dockerfile`, checks `/health`, and mounts a paid persistent disk at `/data` for the price snapshot and AI Spot kill switch.
+2. Import the Blueprint only after the Neon database restore and auth tests pass. Enter all secret values directly in Render; never commit them.
+3. Keep one service instance while using the local persistent disk. Render disks cannot be shared by multiple service instances and disable zero-downtime deploys.
+4. Keep Railway running until the Render service passes REST, WebSocket, price-feed, settlement, trading-worker, encryption-key and restart-recovery tests. Change DNS only after those tests pass and the owner approves.
+5. Do not run the old Supabase migration scripts against Neon; use the reviewed `database/neon/` migrations and the staged restore plan.
 
 ### Web (Vercel)
 1. `npx expo export -p web` inside `app/` produces `app/dist` (single-page app).

@@ -31,7 +31,7 @@ npm run db:test      # check the money rules
 
 Copy `backend/.env.example` to `backend/.env` before the first run. `SUPABASE_JWT_SECRET` must be a random
 string of at least 32 characters. Make an admin with `npm run db:admin -- <email>`; admins must turn on 2-step login (Profile) before admin tools open.
-On Render/Railway set `TRUST_PROXY=1`.
+On a hosted reverse proxy (Caddy, Railway, or similar), set `TRUST_PROXY=1`.
 For live-reload while coding the app: `npm run app:dev` (Expo dev server; set `EXPO_PUBLIC_API_URL=http://localhost:3311` in app/.env).
 
 Make yourself an admin (after registering in the app): `npm run db:admin -- you@example.com`
@@ -42,14 +42,14 @@ and scan the QR code.
 
 ## Deploy
 
-### Backend (Render staging target; Railway remains live until cutover)
-The backend is a long-running Docker service: Express API, WebSockets, live price engine, settlement, order processing and AI/Intel workers. Do not deploy it as a serverless function.
+### Backend (Oracle Cloud Always Free staging; Railway remains live until cutover)
+The backend needs a persistent Node process for WebSockets, price feeds, settlement, trading jobs and the Python Intel engine. The prepared staging host is an Oracle Cloud Always Free ARM VM, not a short trial or a sleeping serverless function.
 
-1. The root `render.yaml` is the prepared Render Blueprint. It builds from the repository-root `Dockerfile`, checks `/health`, and mounts a paid persistent disk at `/data` for the price snapshot and AI Spot kill switch.
-2. Import the Blueprint only after the Neon database restore and auth tests pass. Enter all secret values directly in Render; never commit them.
-3. Keep one service instance while using the local persistent disk. Render disks cannot be shared by multiple service instances and disable zero-downtime deploys.
-4. Keep Railway running until the Render service passes REST, WebSocket, price-feed, settlement, trading-worker, encryption-key and restart-recovery tests. Change DNS only after those tests pass and the owner approves.
-5. Do not run the old Supabase migration scripts against Neon; use the reviewed `database/neon/` migrations and the staged restore plan.
+1. Read `docs/migrations/oracle-always-free-backend.md` before creating anything. Use only the VM shape and storage labelled **Always Free eligible**.
+2. The deployment files are in `deploy/oracle/`: Docker Compose, Caddy HTTPS reverse proxy, and a secrets-free `.env.example`.
+3. Use `alpha-staging.oliskey.com` for staging. Do not change the production hostname or stop Railway until the database, auth, trading, WebSocket, restart and encryption tests pass.
+4. Keep the real `.env` on the VM only. Never commit secrets. Preserve the exact existing `TRADING_CREDENTIALS_KEYS` and `TRADING_CREDENTIALS_ACTIVE` values when the production backend is eventually moved.
+5. Oracle Always Free has capacity and idle-reclamation limits; it is not a guaranteed uptime service. Do not select paid compute, load balancers, or storage by accident.
 
 ### Web (Vercel)
 1. `npx expo export -p web` inside `app/` produces `app/dist` (single-page app).

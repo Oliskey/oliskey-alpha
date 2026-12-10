@@ -231,3 +231,8 @@ Neon Managed Auth user IDs are UUIDs, just like the legacy OLISKEY IDs. The firs
 - App-issued OLISKEY session JWTs now carry issuer `oliskey-alpha` and audience `oliskey-alpha-api`. The Neon `auth.uid()` compatibility function accepts a direct UUID subject only when those app claims are present.
 - A staging-only trusted origin, `https://alpha-staging.oliskey.com`, is configured on the clean Neon branch. No production auth origins or providers were changed.
 - Tested the Neon-to-OLISKEY mapping, the app-issued UUID path, and rejection of an unmapped Neon UUID in a transaction on the clean staging branch. Temporary test rows were deleted in the same transaction.
+
+
+## CI runner status — 2026-12-10
+
+The latest CI run (`48464152293`) marks both `test` and `intel` as failed, but the GitHub Actions Jobs API reports `runner_id=0`, an empty runner name, and an empty steps array for both jobs. The jobs start and finish immediately and have no downloadable logs or artifacts. This means the workflow did not reach its first step; it is not evidence that the application tests themselves failed. The workflow now has the corrected working directories and restore-script syntax check, but it still needs a real runner execution before the tests can be marked passed.

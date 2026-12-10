@@ -16,6 +16,7 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 // so auto-promoting an email would let whoever registers it first become admin).
 
 authRouter.post('/register', async (req, res) => {
+  if (process.env.AUTH_PROVIDER === 'neon') return res.status(410).json({ error: 'Use Neon Managed Auth to create an account.' });
   const fullName = String(req.body?.fullName ?? '').trim();
   const email = String(req.body?.email ?? '').trim().toLowerCase();
   const password = String(req.body?.password ?? '');
@@ -47,6 +48,7 @@ authRouter.post('/register', async (req, res) => {
 });
 
 authRouter.post('/login', async (req, res) => {
+  if (process.env.AUTH_PROVIDER === 'neon') return res.status(410).json({ error: 'Use Neon Managed Auth to sign in.' });
   const email = String(req.body?.email ?? '').trim().toLowerCase();
   const password = String(req.body?.password ?? '');
   const { rows } = await pool.query(
@@ -149,6 +151,7 @@ async function checkCode(userId, code, mustBeEnabled) {
 }
 
 authRouter.post('/change-password', requireAuth, async (req, res) => {
+  if (process.env.AUTH_PROVIDER === 'neon') return res.status(410).json({ error: 'Use Neon Managed Auth password settings.' });
   const current = String(req.body?.currentPassword ?? '');
   const next = String(req.body?.newPassword ?? '');
   if (next.length < 8) return res.status(400).json({ error: 'New password must be at least 8 characters.' });
@@ -169,6 +172,7 @@ function siteOf(req) {
 
 // Forgot password: Supabase emails a link to /reset. The answer is the same whether or not the email has an account.
 authRouter.post('/forgot', async (req, res) => {
+  if (process.env.AUTH_PROVIDER === 'neon') return res.status(410).json({ error: 'Use the Neon email password-reset flow.' });
   if (!usingSupabase()) return res.status(501).json({ error: 'Password reset by email is not available here. Contact support to reset your password.' });
   const email = String(req.body?.email ?? '').trim().toLowerCase();
   if (!EMAIL.test(email)) return res.status(400).json({ error: 'Enter a valid email address.' });
@@ -187,6 +191,7 @@ const codeLocked = (email) => recent(email).length >= CODE_TRIES;
 const codeMissed = (email) => { wrongCodes.set(email, [...recent(email), Date.now()]); if (wrongCodes.size > 10_000) wrongCodes.clear(); };
 
 authRouter.post('/reset', async (req, res) => {
+  if (process.env.AUTH_PROVIDER === 'neon') return res.status(410).json({ error: 'Use the Neon email password-reset flow.' });
   if (!usingSupabase()) return res.status(404).json({ error: 'Not available.' });
   const password = String(req.body?.password ?? '');
   if (password.length < 8) return res.status(400).json({ error: 'Use at least 8 characters.' });

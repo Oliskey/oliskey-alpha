@@ -11,7 +11,8 @@ RAW="https://raw.githubusercontent.com/Oliskey/oliskey-alpha/$BRANCH"
 WORK="$HOME/alpha-neon-restore"
 mkdir -p "$WORK"
 
-for cmd in pg_restore psql sha256sum curl awk grep; do
+if ! command -v curl >/dev/null 2>&1 && command -v pkg >/dev/null 2>&1; then pkg install curl -y; fi
+for cmd in pg_restore psql sha256sum curl awk grep du tee; do
   command -v "$cmd" >/dev/null 2>&1 || { echo "Missing command: $cmd"; exit 1; }
 done
 

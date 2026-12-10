@@ -1,13 +1,13 @@
-// Auth: HS256 JWTs signed with SUPABASE_JWT_SECRET, the same token format Supabase Auth issues.
-// Locally the backend issues them itself (register/login); on hosted Supabase only verification is used.
+// App sessions are signed with a dedicated app secret. Keep the legacy variable as a fallback during migration.
 import { randomBytes, scrypt as scryptCb, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { SignJWT, jwtVerify } from 'jose';
 import { pool } from './db.js';
 
 const scrypt = promisify(scryptCb);
-const secret = new TextEncoder().encode(process.env.SUPABASE_JWT_SECRET || '');
-if (secret.length < 32) throw new Error('SUPABASE_JWT_SECRET must be at least 32 characters');
+const APP_JWT_SECRET = process.env.APP_JWT_SECRET || process.env.SUPABASE_JWT_SECRET || '';
+const secret = new TextEncoder().encode(APP_JWT_SECRET);
+if (secret.length < 32) throw new Error('APP_JWT_SECRET (or legacy SUPABASE_JWT_SECRET) must be at least 32 characters');
 
 export async function hashPassword(password) {
   const salt = randomBytes(16);

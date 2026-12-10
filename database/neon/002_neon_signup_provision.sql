@@ -35,7 +35,7 @@ BEGIN
     SELECT 1 FROM app_private.neon_auth_identity
      WHERE app_user_id = p_app_user_id OR neon_auth_user_id = p_neon_auth_user_id
   ) THEN
-    RAISE EXCEPTION 'NEON_IDENTITY_ALREADY_LINKED';
+    RAISE EXCEPTION USING ERRCODE = '23505', MESSAGE = 'NEON_IDENTITY_ALREADY_LINKED';
   END IF;
 
   INSERT INTO auth.users (id, email, raw_user_meta_data)

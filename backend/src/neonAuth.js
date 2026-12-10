@@ -1,5 +1,6 @@
 // Neon Managed Better Auth verification and legacy OLISKEY identity linking.
 // This module never writes to neon_auth. The only write is the app-owned private mapping.
+import { randomUUID } from 'node:crypto';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { pool } from './db.js';
 
@@ -15,7 +16,7 @@ function getVerifier() {
     return null;
   }
   const issuer = new URL(baseUrl).origin;
-  const cacheKey = `${issuer}| ${jwksUrl}`;
+  const cacheKey = `${issuer}|${jwksUrl}`;
   if (!cachedVerifier || cachedVerifier.cacheKey !== cacheKey) {
     cachedVerifier = { cacheKey, issuer, jwks: createRemoteJWKSet(new URL(jwksUrl)) };
   }
@@ -57,7 +58,7 @@ export async function resolveNeonIdentity(token) {
 
     // Read-only check against Managed Better Auth's own user record.
     const neon = await client.query(
-      `select id::text as id, email
+      `select id::text as id, email, name
          from neon_auth."user"
         where id::text = $1 and lower(email) = $2 and "emailVerified" = true
         limit 1`,
@@ -69,6 +70,24 @@ export async function resolveNeonIdentity(token) {
     }
 
     // Existing imported account is found by verified email; the client never supplies an app UUID.
+    const existing = await client.query(
+      `select u.id, u.email, p.is_admin,
+              exists (select 1 from admin_mfa m
+                       where m.user_id = u.id and m.enabled_at is not null) as mfa
+         from app_private.neon_auth_identity i
+         join auth.users u on u.id = i.app_user_id
+         left join profiles p on p.id = u.id
+        where i.neon_auth_user_id = $1
+          and lower(u.email) = $2`,
+      [identity.neonUserId, identity.email],
+    );
+
+    if (existing.rows[0]) {
+      await client.query('COMMIT');
+      return existing.rows[0];
+    }
+
+    // First, preserve an imported legacy UUID when this verified email already exists.
     const legacy = await client.query(
       `select id, email from auth.users
         where lower(email) = $1
@@ -76,17 +95,25 @@ export async function resolveNeonIdentity(token) {
         for update`,
       [identity.email],
     );
-    if (legacy.rows.length !== 1) {
+    if (legacy.rows.length > 1) {
       await client.query('ROLLBACK');
       return null;
     }
 
-    await client.query(
-      `insert into app_private.neon_auth_identity (app_user_id, neon_auth_user_id)
-       values ($1, $2)
-       on conflict do nothing`,
-      [legacy.rows[0].id, identity.neonUserId],
-    );
+    if (legacy.rows.length === 1) {
+      await client.query(
+        `insert into app_private.neon_auth_identity (app_user_id, neon_auth_user_id)
+         values ($1, $2)
+         on conflict do nothing`,
+        [legacy.rows[0].id, identity.neonUserId],
+      );
+    } else {
+      // A genuinely new verified Neon user gets the same app records as the old signup trigger.
+      await client.query(
+        `select app_private.provision_neon_user($1, $2, $3, $4, NULL)`,
+        [randomUUID(), identity.neonUserId, identity.email, neon.rows[0].name ?? ''],
+      );
+    }
 
     const linked = await client.query(
       `select u.id, u.email, p.is_admin,

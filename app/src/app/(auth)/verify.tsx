@@ -5,6 +5,7 @@ import { useAuth } from '@/context/AuthContext';
 import { neonSendVerificationOtp, neonVerifyEmailOtp } from '@/lib/neonAuth';
 import { api } from '@/lib/api';
 import { Button } from '@/ui/Button';
+import { Txt } from '@/ui/Txt';
 
 export default function VerifyEmail() {
   const { setSession } = useAuth();
@@ -46,7 +47,7 @@ export default function VerifyEmail() {
   return (
     <AuthShell title="Verify your email" subtitle={email ? `Enter the 6-digit code we sent to ${email}.` : 'Enter the 6-digit code sent to your email.'} onBack={() => router.back()}>
       {error ? <AuthError>{error}</AuthError> : null}
-      {sent ? <AuthError>We sent you a new code. Check your inbox and spam folder.</AuthError> : null}
+      {sent ? <Txt style={{ color: '#16A34A', fontSize: 13, lineHeight: 19 }}>We sent you a new code. Check your inbox and spam folder.</Txt> : null}
       <AuthField
         label="6-digit code"
         value={code}

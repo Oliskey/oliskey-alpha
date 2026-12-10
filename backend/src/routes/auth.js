@@ -71,7 +71,10 @@ authRouter.get('/config', (req, res) => {
   const own = `${req.protocol}://${req.get('host')}`;
   const from = String(req.query.from ?? '');
   const allowed = (process.env.ALLOWED_ORIGINS || '').split(',').map((s) => s.trim());
-  res.json({ googleUrl: on ? googleSignInUrl(`${allowed.includes(from) ? from : own}/`) : null });
+  res.json({
+    googleUrl: on ? googleSignInUrl(`${allowed.includes(from) ? from : own}/`) : null,
+    neonAuthUrl: process.env.AUTH_PROVIDER === 'neon' ? process.env.NEON_AUTH_BASE_URL || null : null,
+  });
 });
 
 // Back from Google: Supabase gave the browser a token. It is only trusted once Supabase confirms whose it is.

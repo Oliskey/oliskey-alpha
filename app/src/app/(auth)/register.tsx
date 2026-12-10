@@ -45,7 +45,7 @@ export default function Register() {
   };
 
   return (
-    <AuthShell title="Create your account" subtitle="You start with α10,000 in demo funds to practise with.">
+    <AuthShell title="Create your account" subtitle="Already used Alpha? Use the same email and choose a new password to reconnect your old account. New users start with α10,000 demo funds.">
       {errors.server ? <AuthError>{errors.server}</AuthError> : null}
       {errors.server && taken ? (
         <View style={{ gap: 10 }}>

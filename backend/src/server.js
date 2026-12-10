@@ -45,6 +45,9 @@ const { rows: assets } = await pool.query(
    from assets where is_active order by sort_order`,
 );
 const engine = new PriceEngine(assets);
+let server = null;
+let stream = null;
+let closing = false;
 // Price snapshot (simulated history incl. 6 months of 15 min candles, ~40 MB). Kept outside OneDrive on Windows
 // so it is not re-uploaded every 5 minutes; PRICE_SNAPSHOT overrides the location.
 const LEGACY_SNAPSHOT = path.resolve(import.meta.dirname, '../.data/prices.bin');
@@ -57,7 +60,19 @@ if (PRICE_SNAPSHOT !== LEGACY_SNAPSHOT && !existsSync(PRICE_SNAPSHOT) && existsS
 await engine.start(PRICE_SNAPSHOT);
 // Save price history every 5 minutes and on shutdown so charts and past trades survive restarts.
 setInterval(() => engine.save(PRICE_SNAPSHOT), 5 * 60_000).unref();
-const closeDown = () => { engine.save(PRICE_SNAPSHOT); process.exit(0); };
+const closeDown = async () => {
+  if (closing) return;
+  closing = true;
+  try { await engine.save(PRICE_SNAPSHOT); }
+  catch (error) { console.error('price snapshot save during shutdown failed', error.message); }
+  try { stream?.close(); } catch (error) { console.error('WebSocket shutdown failed', error.message); }
+  if (server?.listening) {
+    server.close(() => process.exit(0));
+    setTimeout(() => process.exit(1), 25_000);
+  } else {
+    process.exit(0);
+  }
+};
 process.on('message', (m) => { if (m === 'shutdown') closeDown(); });   // from scripts/run-server.mjs
 for (const sig of ['SIGINT', 'SIGTERM']) {
   process.on(sig, closeDown);
@@ -127,7 +142,7 @@ app.use(express.json({ limit: '100kb', verify: (req, _res, buf) => { req.rawBody
 
 // ── Public ──
 // commit: which version is running, so production can be checked against the repository (Railway sets the variable)
-const COMMIT = (process.env.RAILWAY_GIT_COMMIT_SHA || process.env.GIT_COMMIT || '').slice(0, 7) || null;
+const COMMIT = (process.env.RENDER_GIT_COMMIT || process.env.RAILWAY_GIT_COMMIT_SHA || process.env.GIT_COMMIT || '').slice(0, 7) || null;
 app.get('/health', (_req, res) => res.json({ ok: true, assets: assets.length, commit: COMMIT }));
 
 app.get('/assets', (_req, res) => {
@@ -182,8 +197,8 @@ app.post('/payments/paystack/webhook', paystackWebhook);
 
 
 // ── Signed in ──
-const server = http.createServer(app);
-const stream = createStream(server, engine, assets.map((a) => a.id));
+server = http.createServer(app);
+stream = createStream(server, engine, assets.map((a) => a.id));
 onlineCount = stream.online;
 setNotifyPush(stream.push);
 const settlement = new Settlement(engine, stream.push);
@@ -198,9 +213,9 @@ app.use(paymentsRouter);
 app.use(kycRouter);
 app.use(pushRouter);
 // AI Spot kill switch lives on the permanent disk (Railway /data, Windows %LOCALAPPDATA%), so a restart or deploy never clears it.
-const SPOT_KILL_SWITCH = process.env.LOCALAPPDATA
+const SPOT_KILL_SWITCH = process.env.SPOT_KILL_SWITCH || (process.env.LOCALAPPDATA
   ? path.join(process.env.LOCALAPPDATA, 'oliskey-alpha', 'spot-kill-switch.json')
-  : fileURLToPath(new URL('../.data/spot-kill-switch.json', import.meta.url));
+  : fileURLToPath(new URL('../.data/spot-kill-switch.json', import.meta.url)));
 app.use(spotRouter({ killSwitch: new KillSwitch(SPOT_KILL_SWITCH), pool }));
 app.use('/trading', aiTradingRouter());
 app.use('/admin/trading', requireAdmin, aiTradingAdminRouter());

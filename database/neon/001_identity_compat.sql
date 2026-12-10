@@ -84,15 +84,44 @@ BEGIN
     RETURN NULL;
   END IF;
 
-  -- Local UUID-subject compatibility for trusted app JWT integrations.
-  IF v_sub ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
-    RETURN v_sub::uuid;
-  END IF;
-
+  -- Neon Auth user IDs are UUIDs too, so resolve the Neon-to-OLISKEY mapping first.
   SELECT app_user_id INTO v_id
   FROM app_private.neon_auth_identity
   WHERE neon_auth_user_id = v_sub;
-  RETURN v_id;
+  IF FOUND THEN
+    RETURN v_id;
+  END IF;
+
+  -- Local UUID-subject compatibility for trusted app JWT integrations.
+  IF v_sub ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION auth.role()
+RETURNS text
+LANGUAGE sql
+STABLE
+AS $$
+  SELECT COALESCE(
+    NULLIF(current_setting('request.jwt.claim.role', true), ''),
+    NULLIF(auth.jwt() ->> 'role', '')
+  );
+$$;
+
+REVOKE ALL ON FUNCTION auth.jwt() FROM PUBLIC;
+REVOKE ALL ON FUNCTION auth.uid() FROM PUBLIC;
+REVOKE ALL ON FUNCTION auth.role() FROM PUBLIC;
+GRANT USAGE ON SCHEMA auth TO anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION auth.jwt() TO anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION auth.uid() TO anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION auth.role() TO anon, authenticated, service_role;
+
+-- No identity mapping is inserted here. It must be created only after a verified Neon session.
+ THEN
+    RETURN v_sub::uuid;
+  END IF;
+
+  RETURN NULL;
 END;
 $$;
 

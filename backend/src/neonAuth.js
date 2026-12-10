@@ -1,0 +1,105 @@
+// Neon Managed Better Auth verification and legacy OLISKEY identity linking.
+// This module never writes to neon_auth. The only write is the app-owned private mapping.
+import { createRemoteJWKSet, jwtVerify } from 'jose';
+import { pool } from './db.js';
+
+const baseUrl = process.env.NEON_AUTH_BASE_URL;
+const jwksUrl = process.env.NEON_AUTH_JWKS_URL;
+if (process.env.AUTH_PROVIDER === 'neon' && (!baseUrl || !jwksUrl)) {
+  throw new Error('NEON_AUTH_BASE_URL and NEON_AUTH_JWKS_URL are required when AUTH_PROVIDER=neon');
+}
+
+const issuer = baseUrl ? new URL(baseUrl).origin : null;
+const jwks = jwksUrl ? createRemoteJWKSet(new URL(jwksUrl)) : null;
+
+/** Verify a short-lived Neon Managed Auth access token using Neon's published JWKS. */
+export async function verifyNeonAccessToken(token) {
+  if (!jwks || !issuer || typeof token !== 'string' || !token) return null;
+  try {
+    const { payload } = await jwtVerify(token, jwks, {
+      issuer,
+      algorithms: ['EdDSA'],
+      requiredClaims: ['sub', 'email', 'exp', 'iat'],
+    });
+    if (payload.role !== 'authenticated' || typeof payload.sub !== 'string' ||
+        typeof payload.email !== 'string' || !payload.email.includes('@')) return null;
+    return { neonUserId: payload.sub, email: payload.email.trim().toLowerCase() };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Resolve a verified Neon identity to its stable OLISKEY UUID.
+ * First login links by exact verified email to the imported legacy user.
+ * New-user provisioning is deliberately not done here: it must also create the
+ * app profile, demo/NGN/USDT accounts, signup ledger entry and active tasks.
+ */
+export async function resolveNeonIdentity(token) {
+  const identity = await verifyNeonAccessToken(token);
+  if (!identity) return null;
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+
+    // Read-only check against Managed Better Auth's own user record.
+    const neon = await client.query(
+      `select id::text as id, email
+         from neon_auth."user"
+        where id::text = $1 and lower(email) = $2 and "emailVerified" = true
+        limit 1`,
+      [identity.neonUserId, identity.email],
+    );
+    if (!neon.rows[0]) {
+      await client.query('ROLLBACK');
+      return null;
+    }
+
+    // Existing imported account is found by verified email; the client never supplies an app UUID.
+    const legacy = await client.query(
+      `select id, email from auth.users
+        where lower(email) = $1
+        limit 2
+        for update`,
+      [identity.email],
+    );
+    if (legacy.rows.length !== 1) {
+      await client.query('ROLLBACK');
+      return null;
+    }
+
+    await client.query(
+      `insert into app_private.neon_auth_identity (app_user_id, neon_auth_user_id)
+       values ($1, $2)
+       on conflict do nothing`,
+      [legacy.rows[0].id, identity.neonUserId],
+    );
+
+    const linked = await client.query(
+      `select u.id, u.email, p.is_admin,
+              exists (select 1 from admin_mfa m
+                       where m.user_id = u.id and m.enabled_at is not null) as mfa
+         from app_private.neon_auth_identity i
+         join auth.users u on u.id = i.app_user_id
+         left join profiles p on p.id = u.id
+        where i.neon_auth_user_id = $1
+          and i.app_user_id = $2
+          and lower(u.email) = $3`,
+      [identity.neonUserId, legacy.rows[0].id, identity.email],
+    );
+    if (!linked.rows[0]) {
+      await client.query('ROLLBACK');
+      return null;
+    }
+
+    await client.query('COMMIT');
+    return linked.rows[0];
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    if (error.code === '23505') return null;
+    throw error;
+  } finally {
+    client.release();
+  }
+}

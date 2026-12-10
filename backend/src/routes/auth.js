@@ -4,6 +4,7 @@ import { rateLimit } from 'express-rate-limit';
 import { pool } from '../db.js';
 import { DUMMY_HASH, hashPassword, requireAuth, signMfaTicket, signToken, verifyMfaTicket, verifyPassword } from '../auth.js';
 import { newSecret, otpauthUrl, verifyCode } from '../totp.js';
+import { resolveNeonIdentity } from '../neonAuth.js';
 import { createUser, googleSignInUrl, passwordIsRight, sendReset, setPassword, usingSupabase, userFromResetCode, userFromResetToken, userFromToken } from '../supabaseAuth.js';
 
 export const authRouter = Router();
@@ -83,6 +84,14 @@ authRouter.post('/oauth', async (req, res) => {
      from auth.users u left join profiles p on p.id = u.id where u.id = $1`, [who.id]);
   if (!rows[0]) return res.status(401).json({ error: 'Google sign-in did not complete. Please try again.' });
   await sendSession(res, rows[0]);
+});
+
+// Exchange a verified Neon Managed Auth access token for the app's stable-UUID session.
+// The client cannot choose an OLISKEY user ID; the adapter resolves it from the verified Neon subject.
+authRouter.post('/neon/session', async (req, res) => {
+  const user = await resolveNeonIdentity(String(req.body?.accessToken ?? ''));
+  if (!user) return res.status(401).json({ error: 'Sign-in could not be linked to an existing OLISKEY account. Check that your email is verified and matches your old account.' });
+  await sendSession(res, user);
 });
 
 authRouter.post('/login/mfa', async (req, res) => {

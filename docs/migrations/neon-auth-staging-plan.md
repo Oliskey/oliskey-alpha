@@ -71,3 +71,26 @@
 3. Build and test a Neon Auth adapter plus frontend sign-in/recovery flow on this branch. Do not accept an email/password or Google identity until the Neon Auth session is verified server-side.
 4. Restore into this clean branch, rebuild secure identity context and all RLS rules, then compare every table and validate constraints/functions/triggers.
 5. Run the full backend and app test suite against staging. Keep production on Supabase until all gates pass.
+
+
+## Complete backend dependency scan
+The backend source scan found remaining Supabase Auth compatibility dependencies in:
+- `backend/src/routes/auth.js`: signup, password login, Google callback, admin TOTP setup/check, change password, forgot/reset.
+- `backend/src/routes/account.js`: profile/email join and change-password verification.
+- `backend/src/routes/admin.js`: withdrawal email lookup.
+- `backend/src/routes/aiTrading.js`: user email lookups for AI trading notices/actions.
+- `backend/src/routes/payments.js`: email lookup during payment processing.
+- `backend/src/auth.js`: app JWT signing secret is currently named `SUPABASE_JWT_SECRET`; it is an app signing secret, not a Neon Auth signing key. Keep a dedicated app JWT secret and rotate/configure it securely for the new host; do not use the Neon JWKS private material.
+- `backend/src/supabaseAuth.js`: all Supabase REST Auth operations; replace with a Neon Managed Auth adapter and remove this module only after all call sites are migrated.
+- `backend/src/trading/vault.js`: exchange credentials use app-managed AES-256-GCM keys from environment variables. This is not a dependency on Supabase Vault; retain the same key set for decryption.
+
+## Compatibility decision to preserve app data IDs
+The existing application uses UUID IDs as the person key across profiles, accounts, trades, transactions, and audit columns. To avoid rewriting every financial ownership key and risking orphaned history, the staging implementation should preserve those UUIDs as the stable OLISKEY app-person IDs. A private mapping will link each stable app UUID to a Neon Auth user ID (string). The compatibility `auth.users` table, if retained, must be app-owned and contain only the minimal identity fields required by existing joins; it must not imitate or be confused with the managed `neon_auth` schema. The backend must derive the mapping only from a server-verified Neon session. A client-supplied app UUID is never proof of identity.
+
+The final SQL and adapter must be tested against Neon Auth's actual session-token format and documented verification flow before rollout. Do not deploy a guessed JWT verifier or accept the app's own JWT as proof of a Neon session.
+
+## Work still blocked by source-side material / owner-only setup
+- The full source database archive is on the owner's Android phone, not accessible through the connected Neon or GitHub tools. The actual data restore cannot happen until that phone-side archive is transferred to the clean staging branch.
+- Google OAuth client ID and secret must be entered by the owner directly into Neon; they must not be sent in chat.
+- A persistent backend hosting provider and its project/account access are not yet confirmed. The app's Node server requires a long-running process and WebSocket support.
+- The corrected function/trigger/view audit must run against the source dump or source database; the connected tools cannot query Supabase directly. Do not claim that audit is complete.

@@ -1,25 +1,29 @@
 -- OLISKEY Alpha Neon Auth compatibility layer.
--- Apply only to the isolated alpha-migration-clean branch before restoring app schemas.
--- This app-owned auth.users table preserves the exact Supabase auth.users column layout
--- so the old users' rows can be restored without copying Supabase's managed auth system.
--- Never create or write to tables inside neon_auth.
+-- Apply only to the isolated, empty alpha-migration-clean branch before restoring app schemas.
+-- This is app-owned compatibility code; never create or write to tables inside neon_auth.
 
 DO $$
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN CREATE ROLE anon NOLOGIN; END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN CREATE ROLE authenticated NOLOGIN; END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN CREATE ROLE service_role NOLOGIN BYPASSRLS; END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+    CREATE ROLE anon NOLOGIN;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+    CREATE ROLE authenticated NOLOGIN;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN
+    CREATE ROLE service_role NOLOGIN BYPASSRLS;
+  END IF;
 END
 $$;
 
 CREATE SCHEMA IF NOT EXISTS auth;
 CREATE SCHEMA IF NOT EXISTS app_private;
 
--- DESTRUCTIVE WARNING: run only before importing data on an empty staging branch. Never rerun after auth.users or app data has been restored.
+-- Destructive only on a fresh staging branch. Never rerun after restore.
 DROP TABLE IF EXISTS app_private.neon_auth_identity;
 DROP TABLE IF EXISTS auth.users;
 
--- Column order and names match the source Supabase auth.users table exactly.
+-- Same 35-column order as source Supabase auth.users, for safe legacy-row restore.
 CREATE TABLE auth.users (
   instance_id uuid,
   id uuid PRIMARY KEY,
@@ -90,10 +94,13 @@ RETURNS jsonb
 LANGUAGE plpgsql
 STABLE
 AS $$
-DECLARE raw_claims text;
+DECLARE
+  raw_claims text;
 BEGIN
   raw_claims := current_setting('request.jwt.claims', true);
-  IF raw_claims IS NULL OR raw_claims = '' THEN RETURN '{}'::jsonb; END IF;
+  IF raw_claims IS NULL OR raw_claims = '' THEN
+    RETURN '{}'::jsonb;
+  END IF;
   RETURN raw_claims::jsonb;
 EXCEPTION WHEN invalid_text_representation THEN
   RETURN '{}'::jsonb;
@@ -117,41 +124,27 @@ BEGIN
     NULLIF(current_setting('request.jwt.claim.sub', true), ''),
     NULLIF(v_claims ->> 'sub', '')
   );
-  IF v_sub IS NULL THEN RETURN NULL; END IF;
 
-  SELECT app_user_id INTO v_id
+  IF v_sub IS NULL THEN
+    RETURN NULL;
+  END IF;
+
+  SELECT app_user_id
+    INTO v_id
     FROM app_private.neon_auth_identity
    WHERE neon_auth_user_id = v_sub;
-  IF FOUND THEN RETURN v_id; END IF;
 
-  IF v_sub ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
-  RETURN NULL;
-END;
-$$;
+  IF FOUND THEN
+    RETURN v_id;
+  END IF;
 
-CREATE OR REPLACE FUNCTION auth.role()
-RETURNS text
-LANGUAGE sql
-STABLE
-AS $$
-  SELECT COALESCE(
-    NULLIF(current_setting('request.jwt.claim.role', true), ''),
-    NULLIF(auth.jwt() ->> 'role', '')
-  );
-$$;
-
-REVOKE ALL ON FUNCTION auth.jwt() FROM PUBLIC;
-REVOKE ALL ON FUNCTION auth.uid() FROM PUBLIC;
-REVOKE ALL ON FUNCTION auth.role() FROM PUBLIC;
-GRANT USAGE ON SCHEMA auth TO anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION auth.jwt() TO anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION auth.uid() TO anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION auth.role() TO anon, authenticated, service_role;
-
+  -- Existing OLISKEY-issued JWTs use the stable app UUID as sub.
+  IF v_sub ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
      AND v_claims ->> 'iss' = 'oliskey-alpha'
      AND v_claims ->> 'role' = 'authenticated' THEN
     RETURN v_sub::uuid;
   END IF;
+
   RETURN NULL;
 END;
 $$;

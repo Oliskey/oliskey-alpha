@@ -115,7 +115,7 @@ psql -X -v ON_ERROR_STOP=1 "$NEON_DATABASE_URL" -c 'CREATE SCHEMA IF NOT EXISTS 
 
 echo "Starting restore. Keep Termux open and do not interrupt this process..."
 export PGOPTIONS='-c search_path=public,extensions,trading,intel,auth'
-pg_restore --no-owner --no-acl --exit-on-error --jobs=1 --use-list="$WORK/restore.toc" \
+pg_restore --no-owner --no-acl --exit-on-error --single-transaction --use-list="$WORK/restore.toc" \
   --dbname="$NEON_DATABASE_URL" "$DUMP" 2>&1 | tee "$WORK/restore.log"
 unset PGOPTIONS
 

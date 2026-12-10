@@ -144,3 +144,10 @@ The earlier audit blocker is closed. Remaining database blocker is transferring 
 - `POST /auth/neon/session` exchanges the Neon token for the existing OLISKEY app JWT and keeps the admin TOTP gate. New signups also preserve the invite-code and welcome-notification behavior.
 - `GET /auth/config` now exposes the staging Neon Auth base URL when `AUTH_PROVIDER=neon`. The app frontend has not yet been switched; the old Supabase login and Google callback are still active until the native/web flow is implemented and tested.
 - The SQL provisioning function cannot be applied or tested until the 70 application tables are restored. Do not set `AUTH_PROVIDER=neon` yet.
+
+
+## Staging email verification setting
+- Enabled email verification on `alpha-migration-clean` only.
+- Sign-up verification emails are on, verification uses a 6-digit OTP, and users must verify before signing in.
+- This is required because the backend only links an OLISKEY UUID after the matching Neon Auth account is verified. The current shared Neon email sender is for staging; production still needs a custom SMTP setup before cutover.
+- Trusted origins remain empty until a real staging app URL is available. Google remains a placeholder until the owner enters OAuth credentials directly in Neon.

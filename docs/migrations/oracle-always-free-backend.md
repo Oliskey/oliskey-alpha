@@ -90,7 +90,7 @@ Caddy will request and renew the HTTPS certificate after DNS points to this VM a
 ## Required staging tests before production
 
 - Database row counts for all 70 app tables match the source.
-- All 29 foreign-key relationships and orphan checks pass.
+- All 70 application foreign keys (including the 19 that reference legacy auth.users) and orphan checks pass.
 - All 31 RLS policies are restored and tested with real user identity claims.
 - Financial ledger totals, account balances, trade history and user ownership match the source.
 - All app functions and triggers are restored, except Supabase-only infrastructure triggers and the old auth-user trigger.

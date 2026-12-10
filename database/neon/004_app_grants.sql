@@ -1,6 +1,6 @@
 -- Restore the source's effective app role grants after the application schema/data restore.
 -- Keep direct identity tables private. Neon Managed Auth remains in neon_auth.
-GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
+GRANT USAGE ON SCHEMA public, extensions TO anon, authenticated, service_role;
 GRANT USAGE ON SCHEMA trading TO authenticated, service_role;
 
 -- Public, unauthenticated read-only catalog data (matches source grants).

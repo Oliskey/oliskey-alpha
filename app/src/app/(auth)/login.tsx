@@ -30,6 +30,8 @@ export default function Login() {
         } catch (sendError) {
           setError((sendError as Error).message);
         }
+      } else if (err.status === 401 || String(err.code ?? '').toLowerCase().includes('invalid_email_or_password')) {
+        setError('First sign-in after the move? Create an account with the same email and choose a new password. If you already did that, reset your password.');
       } else {
         setError(err.message ?? 'Sign-in failed. Try again.');
       }

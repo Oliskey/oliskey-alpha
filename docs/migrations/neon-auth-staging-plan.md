@@ -159,3 +159,18 @@ Neon Managed Auth user IDs are UUIDs, just like the legacy OLISKEY IDs. The firs
 - Confirmed Neon UUID subject resolves to the legacy OLISKEY UUID.
 - Confirmed app-issued UUID subject still resolves directly.
 - Test rows were deleted inside the same transaction. No real users or production rows were touched.
+
+
+## Expo frontend auth work
+- Added `app/src/lib/neonAuth.ts`: calls Managed Auth over HTTPS, stores native session cookies/JWTs in Expo SecureStore, uses browser cookies on web, and supports email sign-up/sign-in, email OTP verification, sign-out, and password-reset links.
+- Updated `AuthContext` to exchange a verified Neon JWT for the stable OLISKEY app JWT. The app continues using its existing API/WebSocket token, so trading API authorization and admin TOTP remain app-controlled.
+- Added an email verification screen and changed password reset to Neon Auth's reset-link flow.
+- The first-login instructions tell existing users to use the same email and choose a new password; verified email links them to their old OLISKEY UUID. Existing Supabase password hashes are not reused.
+- **Not yet complete:** Google OAuth still needs the official Neon Auth client wrapper on web, and the app's end-to-end email/OTP/reset flows have not been tested against a deployed staging backend. Do not merge or cut over yet.
+- The connected GitHub Actions runs on both `main` and the migration branch are currently failing; job logs were unavailable through the connected GitHub log action, so the cause is still unknown. Treat all new code as unverified until lint/typecheck/tests are run successfully.
+
+## Backend hosting decision gate
+- The Neon project is in AWS `eu-west-2` (London). Neon Functions are currently not offered in that region, so they cannot host this backend without moving the database to another region.
+- The OLISKEY backend is a persistent Node/Express service with WebSockets and trading jobs. A persistent host is required; a short-lived serverless API is not a safe replacement.
+- **Recommendation for approval:** Render Frankfurt, with a persistent web service for the API/WebSockets and a separate background worker only if the trading-job lifecycle is split. Render documents inbound WebSocket support and continuously running background workers. The database remains in Neon; this is only the application compute host.
+- No Render service has been created, no Railway service has been changed, and no production environment variables have been moved.

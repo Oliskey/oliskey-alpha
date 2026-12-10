@@ -89,10 +89,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await apply(r.token);
     },
     setSession: (t) => apply(t),
-    register: async (fullName, email, password) => {
+    register: async (fullName, email, password, inviteCode) => {
       const neon = await neonSignUpEmail({ name: fullName, email, password });
       if (!neon.jwt) return { needsVerification: true };
-      const r = await api<{ token: string }>('/auth/neon/session', { method: 'POST', body: { accessToken: neon.jwt } });
+      const r = await api<{ token: string }>('/auth/neon/session', { method: 'POST', body: { accessToken: neon.jwt, inviteCode: inviteCode || undefined } });
       await apply(r.token);
       return { needsVerification: false };
     },

@@ -49,6 +49,8 @@ jobs:
 
       - name: App typecheck
         run: npx tsc --noEmit 2>&1 | tee typecheck.log
+      - name: Validate Neon restore script syntax
+        run: bash -n scripts/restore-neon-staging.sh
         working-directory: app
 
       - name: Backend API tests (against a running server)

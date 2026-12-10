@@ -7,7 +7,7 @@
 - Keep the source dump on the owner's phone and retain Supabase until cutover is explicitly validated.
 
 ## Source inventory (Supabase)
-- PostgreSQL 17.11; 70 application tables across `public`, `trading`, and `intel`.
+- PostgreSQL 17.11; 70 application tables across `public`, `trading`, and `intel`. Exact live-source row counts captured on 2026-12-10 are recorded in `database/neon/source-row-counts-2026-12-10.csv` for restore validation. The largest tables are `public.quote_ticks` (1,155,742 rows) and `intel.bars` (377,285 rows).
 - 15 Supabase Auth users; 7 bcrypt password hashes and 8 users without a password hash.
 - 31 RLS policies depend on `auth.uid()`.
 - 29 foreign keys point to `auth.users`, including `profiles.id` and trading ownership/audit columns.
@@ -56,7 +56,7 @@
 
 
 ## Additional staging inspection (2026-12-10)
-- The clean branch is ready and currently contains only the managed `neon_auth` schema; the application schemas have not been imported. No application data has been copied.
+- The clean branch has Neon Managed Auth, the app-owned identity compatibility objects, and supported extensions, but the 70 application tables and their data have not been imported yet. No user/trading records have been copied.
 - Managed Auth currently has email/password enabled, signup allowed, email verification off, shared Neon email sender, and a Google provider placeholder with no client credentials. Trusted origins are empty; localhost is allowed. Do not add production origins to this test branch.
 - The app uses a backend-issued OLISKEY app JWT after Neon Managed Auth verification. The email/password, email OTP verification, and password-reset screens now call the staged `app/src/lib/neonAuth.ts` client. Google OAuth is not yet complete; the old Google callback must not be treated as migrated.
 - The current backend auth routes query `auth.users` for email/password metadata and use Supabase REST for signup, login, OAuth, password changes, and recovery. Those paths all need replacing; a database URL swap is not sufficient.
@@ -153,12 +153,17 @@ The earlier audit blocker is closed. Remaining database blocker is transferring 
 - Trusted origins remain empty until a real staging app URL is available. Google remains a placeholder until the owner enters OAuth credentials directly in Neon.
 
 
+## Legacy auth table restore compatibility
+- Queried the live source `auth.users` definition and confirmed its exact 35-column order, types, defaults and indexes.
+- Rebuilt the empty staging `auth.users` compatibility table to match that structure. The table contains no users yet; no Supabase auth internals were copied into Neon.
+- Added `database/neon/003_extensions.sql` and installed the supported `pgcrypto`, `uuid-ossp`, and `pg_stat_statements` extensions in the `extensions` schema on the clean Neon branch. Supabase Vault remains excluded because it is empty and unused.
+- The row-count baseline for all 70 source app tables is saved in `database/neon/source-row-counts-2026-12-10.csv`. Re-run counts against the final dump before cutover because the live source may change after this baseline.
+
 ## Critical UUID identity-map correction
 Neon Managed Auth user IDs are UUIDs, just like the legacy OLISKEY IDs. The first draft of `auth.uid()` checked for a UUID before checking the identity map, which would have returned the Neon UUID instead of the user's original OLISKEY UUID. This is now corrected in `001_identity_compat.sql` and applied to the clean staging branch: `auth.uid()` checks `app_private.neon_auth_identity` first, then falls back to a direct UUID subject for existing app-issued JWTs.
-- Verified on the actual clean Neon branch with a transaction using a fake Neon UUID and a different fake OLISKEY UUID.
-- Confirmed Neon UUID subject resolves to the legacy OLISKEY UUID.
-- Confirmed app-issued UUID subject still resolves directly.
-- Test rows were deleted inside the same transaction. No real users or production rows were touched.
+- Verified on the actual clean Neon branch after the auth table rebuild with a transaction using a fake Neon UUID and a different fake OLISKEY UUID.
+- Confirmed Neon UUID subject resolves to the legacy OLISKEY UUID and app-issued UUID subject still resolves directly.
+- Confirmed `auth.role()` returns `authenticated` from the claims. Test rows were deleted in the same transaction; no real users or production rows were touched.
 
 
 ## Expo frontend auth work
@@ -184,7 +189,7 @@ Neon Managed Auth user IDs are UUIDs, just like the legacy OLISKEY IDs. The firs
 
 ## Persistent-host readiness changes
 - Added a graceful shutdown path: save the price snapshot, close WebSocket clients, release the Postgres leader advisory lock, then close the HTTP server. A 25-second forced-exit guard prevents a stuck shutdown.
-- Added `SPOT_KILL_SWITCH` so the kill-switch file can be placed on a persistent volume, and added `RENDER_GIT_COMMIT` to the health response's commit marker.
+- Added `SPOT_KILL_SWITCH` so the kill-switch file can be placed on a persistent volume, and added a host commit marker to the health response.
 - The backend stores price history and AI Spot kill-switch state under `/data`; the Oracle Docker Compose volume persists this data across container restarts and VM reboots. No VM has been provisioned yet.
 
 

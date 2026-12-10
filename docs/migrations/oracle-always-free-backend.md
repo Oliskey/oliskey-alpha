@@ -4,7 +4,7 @@
 
 Use an Oracle Cloud Infrastructure (OCI) Ampere A1 Always Free VM as the first staging host instead of Render's paid persistent service. This is a real VM, not a one-month application-hosting trial. Oracle currently lists up to 2 OCPUs and 12 GB RAM for Always Free A1 compute, plus up to 200 GB of combined boot/block storage in the home region.
 
-Always Free resources continue after the 30-day promotional credit ends, provided the VM and every attached resource remain inside the Always Free limits. Oracle requires a valid card for identity verification and may place a temporary authorization hold. Do not upgrade to Pay As You Go or create resources that are not labelled Always Free without reviewing the cost first.
+Always Free resources continue after the 30-day promotional credit ends, provided the VM and every attached resource remain inside the Always Free limits. Oracle usually requires a valid payment card for identity verification; it says the card is not charged unless the account is upgraded, although a temporary authorization hold may appear. If you do not want to provide a card, this host may not be available to you. Do not upgrade to Pay As You Go or create resources that are not labelled Always Free without reviewing the cost first.
 
 Important limitations:
 - A1 capacity may be unavailable in the selected home region.

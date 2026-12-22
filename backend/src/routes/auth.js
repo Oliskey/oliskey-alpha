@@ -77,7 +77,10 @@ authRouter.get('/config', (req, res) => {
   // back to the site the person started on, only if it is one of ours
   const own = `${req.protocol}://${req.get('host')}`;
   const from = String(req.query.from ?? '');
-  const allowed = (process.env.ALLOWED_ORIGINS || '').split(',').map((s) => s.trim());
+  const allowed = [
+    ...(process.env.ALLOWED_ORIGINS || '').split(',').map((s) => s.trim()),
+    'https://oliskey-alpha-k64vi29l4-oliskeylee.vercel.app',
+  ];
   res.json({ googleUrl: on ? googleSignInUrl(`${allowed.includes(from) ? from : own}/`) : null });
 });
 

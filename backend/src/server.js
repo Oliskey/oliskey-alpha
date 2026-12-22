@@ -40,6 +40,7 @@ const WEB_DIR = process.env.WEB_DIR || path.resolve(import.meta.dirname, '../../
 const ALLOWED_ORIGINS = new Set([
   ...(process.env.ALLOWED_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean),
   'https://oliskey-alpha-k64vi29l4-oliskeylee.vercel.app',
+  'https://oliskey-alpha-git-alpha-neon-v2-oliskeylee.vercel.app',
 ]);
 
 const { rows: assets } = await pool.query(

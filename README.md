@@ -40,24 +40,33 @@ On a phone: install Expo Go, set `EXPO_PUBLIC_API_URL` / `EXPO_PUBLIC_WS_URL` in
 computer's LAN IP (e.g. `http://192.168.1.20:3311`), add that origin to `ALLOWED_ORIGINS`, then `npm start -w app`
 and scan the QR code.
 
-## Deploy
+## Deploy the Neon copy
 
-### Backend (Render or Railway: needs an always-on server for WebSockets, not serverless)
-1. New Web Service from this repo, root directory `backend`, start command `npm start`, Node 22.13 or newer.
-2. Environment: `DATABASE_URL` (hosted Supabase direct connection string), `SUPABASE_JWT_SECRET`
-   (Supabase project's JWT secret), `ALLOWED_ORIGINS` (your web app URL), `PAYSTACK_*`, `GEMINI_*`.
-3. Run `supabase/migrations/*.sql` in order in the Supabase SQL editor (NOT `supabase/local`).
+This copy uses a separate Neon PostgreSQL database. The original production database and app remain untouched.
 
-### Web (Vercel)
-1. `npx expo export -p web` inside `app/` produces `app/dist` (single-page app).
-2. Vercel project: root directory `app`, build command `npx expo export -p web`, output directory `dist`,
-   environment `EXPO_PUBLIC_API_URL` / `EXPO_PUBLIC_WS_URL` pointing at the deployed backend.
-3. Add a rewrite of all paths to `/index.html` so deep links work.
+### Database (Neon)
+1. Use Neon's pooled connection string as `DATABASE_URL` for the running backend.
+2. Use Neon's direct, unpooled connection string as `DATABASE_URL_UNPOOLED` for migrations.
+3. Run `node scripts/neon-migrate.mjs` from the repository root.
+4. Confirm the script reports the `public` and `trading` schemas.
 
-### Android / iOS (EAS)
-1. `npx eas-cli@latest login`, then `npx eas-cli@latest build:configure` inside `app/` (links the project).
-2. Test build: `npx eas-cli@latest build -p android --profile preview` (installable APK).
-3. Store builds: `--profile production` (Android App Bundle / iOS archive), then
-   `npx eas-cli@latest submit -p android` and `-p ios`. Needs a Google Play developer account and an Apple
-   Developer account.
-4. Before store release: replace the placeholder icon/splash in `app/assets/images` with the Oliskey Alpha logo.
+### Backend (Render)
+The Express backend runs the live price engine, WebSocket stream, settlement jobs and Python market-intelligence engine. It needs a persistent Docker web service, not a serverless function.
+
+1. Create a Render Web Service from branch `alpha-neon-v2`, using the repository's `render.yaml`.
+2. Fill in the private environment variables listed in the Blueprint. Do not put database or Supabase service keys in the Expo app.
+3. Keep the persistent disk mounted at `/data`; the backend stores its price snapshot and kill-switch state there.
+4. Set `ALLOWED_ORIGINS` to the Vercel preview origin after the preview URL is created.
+
+### Frontend (Vercel)
+The existing Vercel project is already linked to this GitHub repository. A push to `alpha-neon-v2` creates a preview deployment; it does not change the `main` production deployment.
+
+1. Set the Vercel Preview environment variable `HOSTED_API_URL` to the Render backend URL.
+2. Deploy the `alpha-neon-v2` branch as a Vercel Preview.
+3. Add the exact Vercel preview URL to the Render backend's `ALLOWED_ORIGINS`.
+4. Test registration, login, demo wallet creation, assets, price feed, trades and WebSocket updates before considering any production switch.
+
+### Authentication
+Supabase Auth continues to manage passwords and Google sign-in. New and first-time Google users are mirrored into Neon so the Neon signup trigger creates their profile, demo wallet and tasks. Set `AUTH_PROVIDER=supabase`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and `SUPABASE_JWT_SECRET` on the backend only.
+
+Real-money trading remains disabled by default. Do not enable it as part of this migration.

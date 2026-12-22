@@ -6,6 +6,7 @@ Stored in intel.ideas with asset_class 'crypto_ft'. It has no stop or target: a 
 from __future__ import annotations
 
 import json
+import os
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
@@ -50,7 +51,7 @@ IZ_VERSION = "both, longer"    # the winner of run_market_contest.py
 # must never be shown for them. Fixed Time never trained on them. InZone does since 2026-11-07, and they passed run_wide_harder.py as their own group.
 WIDE_COINS = {"ADAUSDT": "ADAUSD", "ATOMUSDT": "ATOMUSD", "AVAXUSDT": "AVAXUSD", "BCHUSDT": "BCHUSD", "DOGEUSDT": "DOGEUSD", "DOTUSDT": "DOTUSD",
               "LINKUSDT": "LINKUSD", "LTCUSDT": "LTCUSD", "NEARUSDT": "NEARUSD", "TRXUSDT": "TRXUSD", "UNIUSDT": "UNIUSD", "XLMUSDT": "XLMUSD"}
-_LIVE_SYMBOLS = {s.strip().upper() for s in __import__("os").environ.get("INTEL_LIVE_COINS", "").split(",") if s.strip()}
+_LIVE_SYMBOLS = {s.strip().upper() for s in os.environ.get("INTEL_LIVE_COINS", "").split(",") if s.strip()}
 _ALL_COINS = {**lab.COINS, **WIDE_COINS}
 ALL_COINS = {s: asset for s, asset in _ALL_COINS.items() if not _LIVE_SYMBOLS or s in _LIVE_SYMBOLS}
 CLASS_WIDE, IZ_WIDE = "crypto_ft_wide", "crypto_iz_wide"

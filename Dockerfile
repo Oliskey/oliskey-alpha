@@ -25,7 +25,7 @@ COPY scripts scripts
 COPY intel intel
 COPY docs/intel docs/intel
 # Run the offline AI/data and spot-execution tests during the image build as a second gate.
-RUN python intel/selftest.py && python intel/selftest_spot.py && node --test backend/test/spot-pipeline.test.mjs
+RUN python intel/selftest.py && python intel/selftest_spot.py && DATABASE_URL=postgresql://test:test@127.0.0.1:5432/test node --test backend/test/spot-pipeline.test.mjs backend/test/auto-trade-rules.test.mjs
 # Live spot candles are fetched and updated by the paper engine at runtime.
 # Keep network history downloads out of the image build; the free host starts with BTC/ETH only.
 # The models trained and tested on the owner's PC. The server has no 4-year history until retraining is switched on.

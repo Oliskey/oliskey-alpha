@@ -102,7 +102,8 @@ def one(sym: str) -> None:
 
 
 if __name__ == "__main__":
-    with ThreadPoolExecutor(2) as pool:
+    # One market at a time keeps the 512 MB Render free instance below its memory limit.
+    with ThreadPoolExecutor(1) as pool:
         for f in [pool.submit(one, s) for s in ALL_COINS]:
             f.result()
     print("ALL DONE", flush=True)

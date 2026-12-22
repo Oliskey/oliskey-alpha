@@ -27,7 +27,15 @@ authRouter.post('/register', async (req, res) => {
     if (usingSupabase()) {
       const id = await createUser({ email, password, fullName });
       if (!id) return res.status(409).json({ error: 'An account with this email already exists.' });
-      rows = [{ id, email }];
+      // Supabase Auth owns passwords and Google OAuth; Neon owns the application profile and wallets.
+      // Mirroring the identity row here fires the same database signup trigger as local auth.
+      ({ rows } = await pool.query(
+        `insert into auth.users (id, email, raw_user_meta_data)
+         values ($1, $2, jsonb_build_object('full_name', $3::text))
+         on conflict (id) do update set email = excluded.email, raw_user_meta_data = excluded.raw_user_meta_data
+         returning id, email`,
+        [id, email, fullName],
+      ));
     } else {
       ({ rows } = await pool.query(
         `insert into auth.users (email, encrypted_password, raw_user_meta_data)
@@ -78,6 +86,13 @@ authRouter.post('/oauth', async (req, res) => {
   if (!usingSupabase()) return res.status(404).json({ error: 'Not available.' });
   const who = await userFromToken(String(req.body?.accessToken ?? ''));
   if (!who) return res.status(401).json({ error: 'Google sign-in did not complete. Please try again.' });
+  // First-time Google users also need a Neon identity row so the profile/wallet trigger can run.
+  await pool.query(
+    `insert into auth.users (id, email, raw_user_meta_data)
+     values ($1, $2, jsonb_build_object('full_name', $3::text))
+     on conflict (id) do update set email = excluded.email`,
+    [who.id, who.email, who.fullName ?? ''],
+  );
   const { rows } = await pool.query(
     `select u.id, u.email, p.is_admin, exists (select 1 from admin_mfa m where m.user_id = u.id and m.enabled_at is not null) as mfa
      from auth.users u left join profiles p on p.id = u.id where u.id = $1`, [who.id]);

@@ -81,6 +81,10 @@ authRouter.get('/config', (req, res) => {
     ...(process.env.ALLOWED_ORIGINS || '').split(',').map((s) => s.trim()),
     'https://oliskey-alpha-k64vi29l4-oliskeylee.vercel.app',
     'https://oliskey-alpha-git-alpha-neon-v2-oliskeylee.vercel.app',
+    'https://oliskey-alpha.vercel.app',
+    'https://oliskey-alpha-oliskeylee.vercel.app',
+    'https://oliskey-alpha-git-main-oliskeylee.vercel.app',
+    'https://alpha.oliskey.com',
   ];
   const isOliskeyVercelPreview = /^https:\/\/oliskey-alpha-[a-z0-9]+-oliskeylee\.vercel\.app$/.test(from);
   res.json({ googleUrl: on ? googleSignInUrl(`${allowed.includes(from) || isOliskeyVercelPreview ? from : own}/`) : null });

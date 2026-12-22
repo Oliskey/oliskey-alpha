@@ -40,7 +40,10 @@ def cycle() -> None:
     now = time.time()
     data.refresh(providers={"binance"})
     if now - state["last_daily"] >= DAILY_EVERY_SEC:
-        data.refresh(providers={"fmp"})
+        if os.environ.get("FMP_API_KEY"):
+            data.refresh(providers={"fmp"})
+        else:
+            print("daily FMP refresh skipped: FMP_API_KEY is not configured", flush=True)
         state["last_daily"] = now
     tracking.resolve_open()
     state["scan"] = scanner.scan_all()

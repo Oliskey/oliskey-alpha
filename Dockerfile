@@ -24,6 +24,10 @@ COPY backend backend
 COPY scripts scripts
 COPY intel intel
 COPY docs/intel docs/intel
+# The live AI Spot agents need validated BTC/ETH candles; fetch them into the image because Render has no persistent disk.
+RUN LOCALAPPDATA=/tmp python intel/fetch_spot_history.py \
+ && mkdir -p /data/oliskey-alpha \
+ && cp -a /tmp/oliskey-alpha/spot /data/oliskey-alpha/spot
 # The models trained and tested on the owner's PC. The server has no 4-year history until retraining is switched on.
 COPY intel/seed-models intel/models
 ENV LOCALAPPDATA=/data INTEL_PYTHON=/usr/local/bin/python NODE_ENV=production TRUST_PROXY=1 PYTHONUNBUFFERED=1

@@ -23,7 +23,7 @@ export default function Login() {
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
   const submitCode = async () => {
-    if (!/^\\d{6}$/.test(code)) return setError('Enter the 6-digit code from your authenticator app.');
+    if (!/^\d{6}$/.test(code)) return setError('Enter the 6-digit code from your authenticator app.');
     setBusy(true); setError('');
     try { await signInWithCode(ticket!, code); } catch (e) { setError((e as Error).message); setCode(''); } finally { setBusy(false); }
   };
@@ -32,7 +32,7 @@ export default function Login() {
     return (
       <AuthShell title="Enter your code" subtitle="Open your authenticator app and enter the 6-digit code for Oliskey Alpha." onBack={() => { setTicket(null); setCode(''); setError(''); }}>
         {error ? <AuthError>{error}</AuthError> : null}
-        <AuthField label="6-digit code" value={code} onChangeText={(v) => setCode(v.replace(/\\D/g, '').slice(0, 6))} keyboardType="number-pad" autoComplete="one-time-code" autoFocus onSubmitEditing={submitCode} />
+        <AuthField label="6-digit code" value={code} onChangeText={(v) => setCode(v.replace(/\D/g, '').slice(0, 6))} keyboardType="number-pad" autoComplete="one-time-code" autoFocus onSubmitEditing={submitCode} />
         <Button label="Verify" height={54} onPress={submitCode} loading={busy} />
       </AuthShell>
     );

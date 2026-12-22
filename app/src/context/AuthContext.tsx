@@ -9,7 +9,8 @@ import { setStreamToken } from '@/lib/ws';
 type AuthState = {
   ready: boolean;
   token: string | null;
-  // Resolves to an mfaTicket when the account is an admin with 2-step login: finish with signInWithCode.
+  authError: string | null;
+  clearAuthError: () => void;
   signIn: (email: string, password: string) => Promise<{ mfaTicket?: string }>;
   signInWithCode: (mfaTicket: string, code: string) => Promise<void>;
   setSession: (token: string) => Promise<void>;
@@ -19,8 +20,6 @@ type AuthState = {
 
 const AuthContext = createContext<AuthState | null>(null);
 
-// The account's settings arrive before the screens open, so a phone signed in for the first time looks the way this person left it
-// elsewhere. Waits at most `wait` ms: offline, the screens open with this device's own copy, and changes are sent when back online.
 async function pullSettings(wait: number) {
   try {
     const r = await Promise.race([
@@ -35,6 +34,7 @@ async function pullSettings(wait: number) {
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
   const [token, setToken] = useState<string | null>(null);
+  const [authError, setAuthError] = useState<string | null>(null);
   const queryClient = useQueryClient();
 
   const apply = useCallback(async (t: string | null) => {
@@ -50,44 +50,77 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     setOnUnauthorized(() => { void apply(null); });
-    // back from Google: the address holds a Supabase token for a moment. It is swapped for a session and wiped from the address at once.
     const back = Platform.OS === 'web' && typeof window !== 'undefined' ? new URLSearchParams(window.location.hash.slice(1)) : null;
     const fromGoogle = back?.get('type') === 'recovery' ? null : back?.get('access_token');
-    if (back && (fromGoogle || back.get('error')) && back.get('type') !== 'recovery') window.history.replaceState(null, '', window.location.pathname);
-    (fromGoogle
-      ? api<{ token?: string }>('/auth/oauth', { method: 'POST', body: { accessToken: fromGoogle } }).then((r) => r.token ?? loadToken()).catch(() => loadToken())
-      : loadToken()
-    ).then(async (t) => {
-      if (fromGoogle && t) await saveToken(t);
-      setApiToken(t);
-      setStreamToken(t);
-      if (t) await pullSettings(2500);
-      setToken(t);
+    const googleError = back?.get('error_description') || back?.get('error');
+    if (back && (fromGoogle || googleError) && back.get('type') !== 'recovery') {
+      window.history.replaceState(null, '', window.location.pathname);
+    }
+
+    const initialise = async () => {
+      if (googleError) {
+        setAuthError(decodeURIComponent(googleError.replace(/\+/g, ' ')));
+        await apply(null);
+        setReady(true);
+        return;
+      }
+      if (fromGoogle) {
+        try {
+          const result = await api<{ token?: string; mfaRequired?: boolean }>('/auth/oauth', {
+            method: 'POST',
+            body: { accessToken: fromGoogle },
+          });
+          if (!result.token) {
+            throw new Error(result.mfaRequired
+              ? 'Google sign-in needs an additional security step. Please use email sign-in for now.'
+              : 'Google sign-in did not return an app session. Please try again.');
+          }
+          await apply(result.token);
+          setAuthError(null);
+        } catch (error) {
+          await apply(null);
+          setAuthError(error instanceof Error ? error.message : 'Google sign-in failed. Please try again.');
+        } finally {
+          setReady(true);
+        }
+        return;
+      }
+      const saved = await loadToken();
+      setApiToken(saved);
+      setStreamToken(saved);
+      if (saved) await pullSettings(2500);
+      setToken(saved);
       setReady(true);
-    });
+    };
+    void initialise();
   }, [apply]);
 
   const value = useMemo<AuthState>(() => ({
     ready,
     token,
+    authError,
+    clearAuthError: () => setAuthError(null),
     signIn: async (email, password) => {
       const r = await api<{ token?: string; mfaRequired?: boolean; mfaTicket?: string }>('/auth/login', { method: 'POST', body: { email, password } });
       if (r.mfaRequired) return { mfaTicket: r.mfaTicket };
-      await apply(r.token!);
+      if (!r.token) throw new Error('Sign-in did not return a session. Please try again.');
+      await apply(r.token);
+      setAuthError(null);
       return {};
     },
     signInWithCode: async (mfaTicket, code) => {
       const r = await api<{ token: string }>('/auth/login/mfa', { method: 'POST', body: { mfaTicket, code } });
       await apply(r.token);
+      setAuthError(null);
     },
     setSession: (t) => apply(t),
     register: async (fullName, email, password, inviteCode) => {
       const r = await api<{ token: string }>('/auth/register', { method: 'POST', body: { fullName, email, password, inviteCode: inviteCode || undefined } });
       await apply(r.token);
+      setAuthError(null);
     },
-    // this device stops getting this person's alerts
     signOut: async () => { await turnOffPush().catch(() => {}); await apply(null); },
-  }), [ready, token, apply]);
+  }), [ready, token, authError, apply]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

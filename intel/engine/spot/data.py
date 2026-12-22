@@ -119,8 +119,10 @@ def load(symbol: str, tf: str) -> pd.DataFrame:
 
 
 def live_coins() -> list[str]:
-    """The owner's live crypto list (intel/config/universe.yaml, not train-only), as Binance USDT symbols."""
+    """Live Binance markets, optionally narrowed by INTEL_LIVE_COINS for small hosts."""
     import yaml
     u = yaml.safe_load((ROOT / "intel" / "config" / "universe.yaml").read_text(encoding="utf-8"))
-    return [a["symbol"] for a in u["assets"].values()
-            if u["classes"][a["class"]].get("provider") == "binance" and not a.get("train_only")]
+    symbols = [a["symbol"] for a in u["assets"].values()
+               if u["classes"][a["class"]].get("provider") == "binance" and not a.get("train_only")]
+    selected = {s.strip().upper() for s in os.environ.get("INTEL_LIVE_COINS", "").split(",") if s.strip()}
+    return [s for s in symbols if not selected or s in selected]

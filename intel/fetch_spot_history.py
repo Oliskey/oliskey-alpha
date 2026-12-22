@@ -18,7 +18,7 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from engine.spot.data import SYMBOLS, TF_MS, TIMEFRAMES, live_coins, frame_from_klines, load_mirror_dir, save, validate  # noqa: E402
 
-START = {"15m": "2024-12-30", "1h": "2022-01-01", "4h": "2017-08-17", "1d": "2017-08-17"}
+START = {"15m": "2026-09-01", "1h": "2026-06-01", "4h": "2023-01-01", "1d": "2021-01-01"}
 MIRROR = "https://finom.github.io/static-klines/api/klines"
 
 

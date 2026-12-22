@@ -10,11 +10,15 @@ const RETRY_MS = Number(process.env.LEADER_RETRY_MS || 10_000);
 export const leader = { is: false };
 
 /** Calls start() once, when this copy becomes the leader. Resolves at once; leadership may come later. */
-export function whenLeader(start, { connectionString = process.env.DATABASE_URL, log = console } = {}) {
+export function whenLeader(start, {
+  // Advisory locks are session-scoped: use Neon's direct connection, never the transaction pooler.
+  connectionString = process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_URL,
+  log = console,
+} = {}) {
   let stopped = false;
   const attempt = async () => {
     if (stopped) return;
-    const client = new pg.Client({ connectionString });
+    const client = new pg.Client({ connectionString, application_name: 'oliskey-alpha-leader' });
     try {
       await client.connect();
       const { rows } = await client.query('select pg_try_advisory_lock($1) as got', [KEY]);

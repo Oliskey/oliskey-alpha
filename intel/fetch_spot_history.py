@@ -16,7 +16,7 @@ from pathlib import Path
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from engine.spot.data import SYMBOLS, TF_MS, TIMEFRAMES, UNSEEN, frame_from_klines, load_mirror_dir, save, validate  # noqa: E402
+from engine.spot.data import SYMBOLS, TF_MS, TIMEFRAMES, live_coins, frame_from_klines, load_mirror_dir, save, validate  # noqa: E402
 
 START = {"15m": "2024-12-30", "1h": "2022-01-01", "4h": "2017-08-17", "1d": "2017-08-17"}
 MIRROR = "https://finom.github.io/static-klines/api/klines"
@@ -65,7 +65,7 @@ def main() -> int:
     failed = 0
     jobs = [(s, tf) for s in SYMBOLS for tf in TIMEFRAMES]
     if args.unseen:
-        jobs += [(s, tf) for s in UNSEEN for tf in ("4h", "1d")]
+        jobs += [(s, tf) for s in live_coins() if s not in SYMBOLS for tf in ("4h", "1d")]
     for sym, tf in jobs:
         if args.mirror:
             df, src = load_mirror_dir(Path(args.mirror), sym, tf), "mirror (local)"

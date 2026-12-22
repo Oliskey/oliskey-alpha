@@ -59,7 +59,7 @@ def rows_of(data: list, now: int) -> list:
 
 
 def one(sym: str) -> None:
-    FOLDER.mkdir(exist_ok=True)
+    FOLDER.mkdir(parents=True, exist_ok=True)
     path = FOLDER / f"{sym}.npz"
     df = _load(path) if path.exists() else seed(sym)
     now = int(time.time() * 1000)

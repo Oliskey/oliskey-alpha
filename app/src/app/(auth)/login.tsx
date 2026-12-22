@@ -6,8 +6,8 @@ import { useAuth } from '@/context/AuthContext';
 import { Button } from '@/ui/Button';
 
 export default function Login() {
-  const { signIn, signInWithCode } = useAuth();
-  const [ticket, setTicket] = useState<string | null>(null);   // admin 2-step login: password done, code next
+  const { signIn, signInWithCode, authError, clearAuthError } = useAuth();
+  const [ticket, setTicket] = useState<string | null>(null);
   const [code, setCode] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -40,8 +40,9 @@ export default function Login() {
 
   return (
     <AuthShell title="Welcome back" subtitle="Sign in to Oliskey Alpha to practise, learn and follow your trades.">
+      {authError ? <AuthError>{authError}</AuthError> : null}
       {error ? <AuthError>{error}</AuthError> : null}
-      <AuthField label="Email" value={email} onChangeText={setEmail} placeholder="you@example.com" autoCapitalize="none" keyboardType="email-address" autoComplete="email" textContentType="emailAddress" onSubmitEditing={submit} />
+      <AuthField label="Email" value={email} onChangeText={(v) => { setEmail(v); clearAuthError(); }} placeholder="you@example.com" autoCapitalize="none" keyboardType="email-address" autoComplete="email" textContentType="emailAddress" onSubmitEditing={submit} />
       <AuthField label="Password" value={password} onChangeText={setPassword} placeholder="Your password" secureTextEntry autoComplete="current-password" textContentType="password" onSubmitEditing={submit}
         right={<QuietButton label="Forgot password?" onPress={() => router.push('/forgot')} />} />
       <Button label="Sign in" height={54} onPress={submit} loading={busy} />

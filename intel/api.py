@@ -104,7 +104,7 @@ def heavy_job(script: str) -> None:
 HEAVY_JOBS = os.environ.get("INTEL_HEAVY_JOBS", "on") != "off"
 
 
-def seed_history() -> None:
+def seed_history() -> bool:
     """Start or resume the long-view history download whenever any live market is missing."""
     from engine.updown import ALL_COINS
 
@@ -113,8 +113,12 @@ def seed_history() -> None:
     if missing:
         print(f"long-view history: {len(missing)} markets need history; starting/resuming fetch", flush=True)
         heavy_job("fetch_history.py")
-    else:
-        print("long-view history: all live markets have a history file", flush=True)
+        missing = [symbol for symbol in ALL_COINS if not (folder / f"{symbol}.npz").is_file()]
+    if missing:
+        print(f"long-view history: {len(missing)} markets remain; will retry", flush=True)
+        return False
+    print("long-view history: all live markets have a history file", flush=True)
+    return True
 
 
 def lab_cache() -> Path:
@@ -138,12 +142,14 @@ def due(mark: Path, every: int) -> bool:
 
 
 async def daily_loop() -> None:
-    # Bootstrap missing history on every fresh host, even when heavy retraining jobs are enabled.
-    # fetch_history.py resumes existing files, so interrupted downloads are safe to retry.
-    try:
-        await asyncio.to_thread(seed_history)
-    except Exception as err:
-        print("history bootstrap failed:", err, flush=True)
+    # Bootstrap missing history on every fresh host. Resume/retry partial downloads safely.
+    while True:
+        try:
+            if await asyncio.to_thread(seed_history):
+                break
+        except Exception as err:
+            print("history bootstrap failed:", err, flush=True)
+        await asyncio.sleep(3600)
     if not HEAVY_JOBS:
         return
     while True:

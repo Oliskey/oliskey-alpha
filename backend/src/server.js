@@ -37,6 +37,7 @@ import { setNotifyPush } from './notify.js';
 const PORT = Number(process.env.PORT) || 3311;
 const brotli = promisify(zlib.brotliCompress), gzip = promisify(zlib.gzip);
 const WEB_DIR = process.env.WEB_DIR || path.resolve(import.meta.dirname, '../../app/dist');
+const isOliskeyVercelPreview = (origin) => /^https:\/\/oliskey-alpha-[a-z0-9]+-oliskeylee\.vercel\.app$/.test(origin);
 const ALLOWED_ORIGINS = new Set([
   ...(process.env.ALLOWED_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean),
   'https://oliskey-alpha-k64vi29l4-oliskeylee.vercel.app',
@@ -72,7 +73,7 @@ const app = express();
 // without one lets any client fake its IP and slip past the rate limits.
 app.set('trust proxy', Number(process.env.TRUST_PROXY || 0));
 app.use(helmet());
-app.use(cors({ origin: (origin, callback) => callback(null, !origin || ALLOWED_ORIGINS.has(origin)) }));
+app.use(cors({ origin: (origin, callback) => callback(null, !origin || ALLOWED_ORIGINS.has(origin) || isOliskeyVercelPreview(origin)) }));
 // ── Web app on the same port ──
 // Serves the exported Expo web build (npm run build). Browser page loads ask for HTML and get the app;
 // API calls from the app ask for JSON and fall through to the routes below.

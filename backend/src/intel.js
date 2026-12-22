@@ -157,16 +157,28 @@ export function startPaperTrading({ engine, settlement }) {
   async function ensureAccount() {
     let { rows } = await pool.query('select id from auth.users where email = $1', [ENGINE_EMAIL]);
     if (!rows[0]) {
-      if (usingSupabase()) rows = [{ id: await createUser({ email: ENGINE_EMAIL, password: randomBytes(32).toString('hex'), fullName: 'Oliskey Alpha Engine' }) }];   // nobody knows this password
-      else {
+      if (usingSupabase()) {
+        const id = await createUser({ email: ENGINE_EMAIL, password: randomBytes(32).toString('hex'), fullName: 'Oliskey Alpha Engine' });
+        if (!id) throw new Error('Could not create or find the AI system account in Supabase Auth.');
+        rows = [{ id }];   // nobody knows this password
+      } else {
         ({ rows } = await pool.query(
           `insert into auth.users (email, raw_user_meta_data) values ($1, '{"full_name":"Oliskey Alpha Engine"}') returning id`,
           [ENGINE_EMAIL]));
       }
     }
     userId = rows[0].id;
+    // Supabase Auth owns the identity; mirror it into Neon so the profile and demo-account triggers run.
+    await pool.query(
+      `insert into auth.users (id, email, raw_user_meta_data)
+       values ($1, $2, jsonb_build_object('full_name', 'Oliskey Alpha Engine'))
+       on conflict (id) do update set email = excluded.email, raw_user_meta_data = excluded.raw_user_meta_data`,
+      [userId, ENGINE_EMAIL],
+    );
     await pool.query('update profiles set onboarded_at = coalesce(onboarded_at, now()) where id = $1', [userId]);   // the engine's own account never learns
-    demoId = (await pool.query("select id from accounts where user_id = $1 and type = 'DEMO'", [userId])).rows[0].id;
+    const account = (await pool.query("select id from accounts where user_id = $1 and type = 'DEMO'", [userId])).rows[0];
+    if (!account) throw new Error('The AI system account has no demo account in Neon.');
+    demoId = account.id;
   }
 
   async function step() {

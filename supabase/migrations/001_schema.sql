@@ -590,4 +590,8 @@ grant execute on function
 to service_role;
 
 -- ───────────────────────── Realtime ─────────────────────────
-alter publication supabase_realtime add table public.accounts, public.trades, public.notifications;
+do $ begin
+  if exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
+    execute 'alter publication supabase_realtime add table public.accounts, public.trades, public.notifications';
+  end if;
+end $;

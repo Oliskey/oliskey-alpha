@@ -37,7 +37,7 @@ export async function userFromToken(token) {
   const res = await fetch(url('/user'), { headers: headers(String(token)) });
   if (!res.ok) return null;
   const u = await res.json();
-  return u?.id && u?.email ? { id: u.id, email: u.email } : null;
+  return u?.id && u?.email ? { id: u.id, email: u.email, fullName: u.user_metadata?.full_name ?? null } : null;
 }
 
 /** Asks Supabase to email a reset link that comes back to redirectTo. Says nothing about whether the email has an account. */

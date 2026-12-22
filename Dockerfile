@@ -24,6 +24,8 @@ COPY backend backend
 COPY scripts scripts
 COPY intel intel
 COPY docs/intel docs/intel
+# Run the offline AI/data and spot-execution tests during the image build as a second gate.
+RUN python intel/selftest.py && python intel/selftest_spot.py && node --test backend/test/spot-pipeline.test.mjs
 # The live AI Spot agents need validated BTC/ETH candles; fetch them into the image because Render has no persistent disk.
 RUN LOCALAPPDATA=/tmp python intel/fetch_spot_history.py --unseen \
  && mkdir -p /data/oliskey-alpha \

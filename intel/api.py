@@ -33,6 +33,7 @@ DAILY_MARK = HERE / "models" / "daily.stamp"
 HEAVY_ONE_AT_A_TIME = threading.Lock()   # the daily and weekly work can fall due together, and together they would not fit in memory
 
 state = {"scan": [], "scanned_at": None, "last_daily": 0.0, "last_backtest": time.time(), "error": None, "quick_at": None, "quick_sec": None}
+history_ready = asyncio.Event()
 
 
 def cycle() -> None:
@@ -69,7 +70,9 @@ def quick_cycle() -> None:
     updown.resolve()
     frames = updown.read_market()
     updown.scan(frames)
-    updown.scan_inzone(frames)
+    # InZone needs the 300-day cache. Do not hammer missing files while the bootstrap is running.
+    if history_ready.is_set():
+        updown.scan_inzone(frames)
     learning.decide()
     state["quick_at"], state["quick_sec"] = time.time(), round(time.time() - started, 1)   # the backend watches this and trades at once
     learning.self_check()
@@ -146,6 +149,7 @@ async def daily_loop() -> None:
     while True:
         try:
             if await asyncio.to_thread(seed_history):
+                history_ready.set()
                 break
         except Exception as err:
             print("history bootstrap failed:", err, flush=True)
@@ -232,6 +236,8 @@ async def spot_loop(tf: str = "4h", period: int = 4 * 3600) -> None:
     """Two minutes after each bar closes (4h swings, 15m scalps). A failure is logged and retried at the next bar."""
     if not SPOT_PAPER:
         return
+    # The long-view and spot history downloads are memory-heavy on the free host; run them in sequence.
+    await history_ready.wait()
     await asyncio.sleep(60 if tf == "4h" else 150)
     while True:
         try:

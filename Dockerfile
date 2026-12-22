@@ -26,10 +26,8 @@ COPY intel intel
 COPY docs/intel docs/intel
 # Run the offline AI/data and spot-execution tests during the image build as a second gate.
 RUN python intel/selftest.py && python intel/selftest_spot.py && node --test backend/test/spot-pipeline.test.mjs
-# The live AI Spot agents need validated BTC/ETH candles; fetch them into the image because Render has no persistent disk.
-RUN LOCALAPPDATA=/tmp INTEL_LIVE_COINS=BTCUSDT,ETHUSDT python intel/fetch_spot_history.py --unseen \
- && mkdir -p /data/oliskey-alpha \
- && cp -a /tmp/oliskey-alpha/spot /data/oliskey-alpha/spot
+# Live spot candles are fetched and updated by the paper engine at runtime.
+# Keep network history downloads out of the image build; the free host starts with BTC/ETH only.
 # The models trained and tested on the owner's PC. The server has no 4-year history until retraining is switched on.
 COPY intel/seed-models intel/models
 ENV LOCALAPPDATA=/data INTEL_PYTHON=/usr/local/bin/python NODE_ENV=production TRUST_PROXY=1 PYTHONUNBUFFERED=1

@@ -82,7 +82,8 @@ authRouter.get('/config', (req, res) => {
     'https://oliskey-alpha-k64vi29l4-oliskeylee.vercel.app',
     'https://oliskey-alpha-git-alpha-neon-v2-oliskeylee.vercel.app',
   ];
-  res.json({ googleUrl: on ? googleSignInUrl(`${allowed.includes(from) ? from : own}/`) : null });
+  const isOliskeyVercelPreview = /^https:\/\/oliskey-alpha-[a-z0-9]+-oliskeylee\.vercel\.app$/.test(from);
+  res.json({ googleUrl: on ? googleSignInUrl(`${allowed.includes(from) || isOliskeyVercelPreview ? from : own}/`) : null });
 });
 
 // Back from Google: Supabase gave the browser a token. It is only trusted once Supabase confirms whose it is.

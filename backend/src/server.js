@@ -37,7 +37,16 @@ import { setNotifyPush } from './notify.js';
 const PORT = Number(process.env.PORT) || 3311;
 const brotli = promisify(zlib.brotliCompress), gzip = promisify(zlib.gzip);
 const WEB_DIR = process.env.WEB_DIR || path.resolve(import.meta.dirname, '../../app/dist');
-const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean);
+const isOliskeyVercelPreview = (origin) => /^https:\/\/oliskey-alpha-[a-z0-9]+-oliskeylee\.vercel\.app$/.test(origin);
+const ALLOWED_ORIGINS = new Set([
+  'https://oliskey-alpha.vercel.app',
+  'https://oliskey-alpha-oliskeylee.vercel.app',
+  'https://oliskey-alpha-git-main-oliskeylee.vercel.app',
+  'https://alpha.oliskey.com',
+  ...(process.env.ALLOWED_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean),
+  'https://oliskey-alpha-k64vi29l4-oliskeylee.vercel.app',
+  'https://oliskey-alpha-git-alpha-neon-v2-oliskeylee.vercel.app',
+]);
 
 const { rows: assets } = await pool.query(
   `select id, name, category, base_price, decimals, volatility, payout_fixed, payout_inzone, max_leverage, sort_order,
@@ -68,7 +77,7 @@ const app = express();
 // without one lets any client fake its IP and slip past the rate limits.
 app.set('trust proxy', Number(process.env.TRUST_PROXY || 0));
 app.use(helmet());
-app.use(cors({ origin: ALLOWED_ORIGINS }));
+app.use(cors({ origin: (origin, callback) => callback(null, !origin || ALLOWED_ORIGINS.has(origin) || isOliskeyVercelPreview(origin)) }));
 // ── Web app on the same port ──
 // Serves the exported Expo web build (npm run build). Browser page loads ask for HTML and get the app;
 // API calls from the app ask for JSON and fall through to the routes below.

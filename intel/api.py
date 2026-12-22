@@ -105,9 +105,16 @@ HEAVY_JOBS = os.environ.get("INTEL_HEAVY_JOBS", "on") != "off"
 
 
 def seed_history() -> None:
-    """A new server has no price history for the long view, so InZone waits, safely, until this has fetched it."""
-    if not list((lab_cache() / "all").glob("*.npz")):
+    """Start or resume the long-view history download whenever any live market is missing."""
+    from engine.updown import ALL_COINS
+
+    folder = lab_cache() / "all"
+    missing = [symbol for symbol in ALL_COINS if not (folder / f"{symbol}.npz").is_file()]
+    if missing:
+        print(f"long-view history: {len(missing)} markets need history; starting/resuming fetch", flush=True)
         heavy_job("fetch_history.py")
+    else:
+        print("long-view history: all live markets have a history file", flush=True)
 
 
 def lab_cache() -> Path:
@@ -131,8 +138,13 @@ def due(mark: Path, every: int) -> bool:
 
 
 async def daily_loop() -> None:
-    if not HEAVY_JOBS:
+    # Bootstrap missing history on every fresh host, even when heavy retraining jobs are enabled.
+    # fetch_history.py resumes existing files, so interrupted downloads are safe to retry.
+    try:
         await asyncio.to_thread(seed_history)
+    except Exception as err:
+        print("history bootstrap failed:", err, flush=True)
+    if not HEAVY_JOBS:
         return
     while True:
         try:

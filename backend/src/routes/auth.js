@@ -80,6 +80,7 @@ authRouter.get('/config', (req, res) => {
   const allowed = [
     ...(process.env.ALLOWED_ORIGINS || '').split(',').map((s) => s.trim()),
     'https://oliskey-alpha-k64vi29l4-oliskeylee.vercel.app',
+    'https://oliskey-alpha-git-alpha-neon-v2-oliskeylee.vercel.app',
   ];
   res.json({ googleUrl: on ? googleSignInUrl(`${allowed.includes(from) ? from : own}/`) : null });
 });

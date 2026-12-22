@@ -65,10 +65,13 @@ def fetch_fmp_daily(symbol: str, since: str, client: httpx.Client) -> pd.DataFra
 def refresh(asset_ids: list[str] | None = None, providers: set[str] | None = None, log=print) -> dict[str, int]:
     """Fetch new closed bars for the given assets (default: all). Returns bars stored per asset."""
     stored: dict[str, int] = {}
+    selected_binance = {s.strip().upper() for s in os.environ.get("INTEL_LIVE_COINS", "").split(",") if s.strip()}
     with httpx.Client(timeout=30) as client:
         for asset_id, cls in ((a, c) for a in (asset_ids or list(ASSETS)) for c in variants(a)):
             cfg = asset_cfg(asset_id, cls)
             if providers and cfg["provider"] not in providers:
+                continue
+            if cfg["provider"] == "binance" and selected_binance and cfg["symbol"] not in selected_binance:
                 continue
             tf = cfg["timeframe"]
             last = db.last_bar_time(asset_id, tf)

@@ -38,7 +38,9 @@ state = {"scan": [], "scanned_at": None, "last_daily": 0.0, "last_backtest": tim
 def cycle() -> None:
     now = time.time()
     data.refresh(providers={"binance"})
-    if now - state["last_daily"] >= DAILY_EVERY_SEC:
+    # Free/small hosts run the BTC/ETH crypto path only. FMP daily history is for forex,
+    # indices and commodities; skip it when heavy intelligence jobs are disabled.
+    if HEAVY_JOBS and now - state["last_daily"] >= DAILY_EVERY_SEC:
         data.refresh(providers={"fmp"})
         state["last_daily"] = now
     tracking.resolve_open()

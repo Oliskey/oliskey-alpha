@@ -449,12 +449,16 @@ function AiTab() {
 export function ListenCard({ l, fill }: { l: AiListening; fill?: boolean }) {   // fill: takes the row's height, so cards side by side match
   const { byId } = useAssets();
   const name = l.asset ? byId.get(l.asset)?.name ?? l.asset : null;
+  const lastAt = l.at ? new Date(l.at).getTime() : 0;
+  const freshFor = l.mode === 'forex' ? 10 * 60_000 : 3 * 60_000;
+  const scanning = lastAt > 0 && Date.now() - lastAt <= freshFor;
+  const status = l.open ? `${l.open} trading` : scanning ? 'Scanning' : 'Waiting';
   return (
     <View testID={`listen-${l.mode}`} style={[styles.card, { gap: 4 }, fill ? { flex: 1 } : null]}>
       <View style={styles.row}>
         <Blink on={l.open > 0 || !!l.at} pulse={false}><AiIcon size={18} color={colors.text} /></Blink>
         <Txt style={{ flex: 1, fontFamily: font.semibold }}>{l.name}</Txt>
-        <Txt style={{ fontSize: 13, fontFamily: font.semibold, color: l.open ? colors.up : colors.muted }}>{l.open ? `${l.open} trading` : 'Listening'}</Txt>
+        <Txt style={{ fontSize: 13, fontFamily: font.semibold, color: l.open ? colors.up : scanning ? colors.up : colors.muted }}>{status}</Txt>
       </View>
       {l.at && !l.no_setup && l.reading != null && l.needed != null ? (
         // how strong the best signal is now (bar) against the strength it needs before it trades (line)
@@ -466,7 +470,7 @@ export function ListenCard({ l, fill }: { l: AiListening; fill?: boolean }) {   
           <Txt style={styles.meta}>{name} {pct(l.reading)} · needs {pct(l.needed)}</Txt>
         </View>
       ) : (
-        <Txt style={styles.meta}>{!l.at ? 'Starting…' : l.no_setup ? 'No setup right now' : `Checks ${l.every}`}</Txt>
+        <Txt style={styles.meta}>{!l.at ? 'Waiting for a valid market reading' : !scanning ? `Last reading ${time(l.at)}` : l.no_setup ? 'No setup right now' : `Checks ${l.every}`}</Txt>
       )}
     </View>
   );

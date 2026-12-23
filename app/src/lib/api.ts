@@ -43,6 +43,19 @@ const WAKE_MAX_WAIT_MS = 120_000;
 const WAKE_RETRY_DELAY_MS = 2_000;
 let backendReadyUntil = 0;
 let wakingBackend: Promise<void> | null = null;
+let backendWakeActive = false;
+const wakeListeners = new Set<(active: boolean) => void>();
+
+export function subscribeBackendWake(listener: (active: boolean) => void): () => void {
+  wakeListeners.add(listener);
+  listener(backendWakeActive);
+  return () => wakeListeners.delete(listener);
+}
+
+function setBackendWakeActive(active: boolean) {
+  backendWakeActive = active;
+  wakeListeners.forEach(listener => listener(active));
+}
 
 const wait = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 
@@ -51,6 +64,7 @@ export async function wakeBackend(): Promise<void> {
   if (Date.now() < backendReadyUntil) return;
   if (wakingBackend) return wakingBackend;
 
+  setBackendWakeActive(true);
   wakingBackend = (async () => {
     const startedAt = Date.now();
     let lastError: unknown = null;
@@ -89,6 +103,7 @@ export async function wakeBackend(): Promise<void> {
     await wakingBackend;
   } finally {
     wakingBackend = null;
+    setBackendWakeActive(false);
   }
 }
 

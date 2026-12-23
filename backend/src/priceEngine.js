@@ -175,14 +175,23 @@ export class PriceEngine extends EventEmitter {
     }
   }
 
-  // Real history for live assets from Binance: 1-minute klines for the older part of the 12 h window,
-  // 1-second klines for the last hour (charts at 5 s-30 s need that detail).
+  // Keep the low-cost host focused on the configured live-trading coins for fine 1-second history.
+  // Other Binance markets still receive live WebSocket prices and 1-minute history for charts.
+  configuredLiveAssets() {
+    const symbols = new Set((process.env.INTEL_LIVE_COINS || '').split(',').map((s) => s.trim().toUpperCase()).filter(Boolean));
+    return [...this.assets.values()].filter((a) => a.feed && (!symbols.size || symbols.has(a.feed.toUpperCase())));
+  }
+
+  // Real history for live assets from Binance: 1-minute klines for all displayed crypto markets,
+  // and 1-second klines only for the configured live-trading coins (BTC/ETH on the small Render host).
   async loadLiveHistory(now = Date.now()) {
     const fineFrom = now - 60 * 60 * 1000;
     const live = [...this.assets.values()].filter((a) => a.feed);
+    const fineSymbols = new Set(this.configuredLiveAssets().map((a) => a.feed.toUpperCase()));
     const loadOne = async (a) => {
       const minutes = await fetchKlines(a.feed, '1m', now - CANDLE_HISTORY_MS, fineFrom - 1);
       for (const k of minutes) this.recordCandle(a, k.t, k.o, k.h, k.l, k.c);
+      if (!fineSymbols.has(a.feed.toUpperCase())) return;
       const seconds = await fetchKlines(a.feed, '1s', fineFrom, now);
       for (const k of seconds) {
         for (const p of [k.o, k.h, k.l]) this.record(a, k.t, this.round(a, p), false);
@@ -209,8 +218,7 @@ export class PriceEngine extends EventEmitter {
     const failed = [];
     // Long-history research is limited to the configured live-trading coins on small hosts. Other live
     // markets keep their normal live feed and recent candles, without a costly six-month backfill.
-    const longHistorySymbols = new Set((process.env.INTEL_LIVE_COINS || '').split(',').map((s) => s.trim().toUpperCase()).filter(Boolean));
-    const live = [...this.assets.values()].filter((a) => a.feed && (!longHistorySymbols.size || longHistorySymbols.has(a.feed.toUpperCase())));
+    const live = this.configuredLiveAssets();
     const loadOne = async (a) => {
       // Download from the first missing 15 m candle: either 6 months back, or the end of the unbroken run of
       // candles the snapshot already holds from that point.
@@ -319,7 +327,8 @@ export class PriceEngine extends EventEmitter {
   }
 
   async refreshZones(now = Date.now()) {
-    const live = [...this.assets.values()].filter((a) => a.feed);
+    // Only the configured spot-trading coins need the fresh 1-minute corridor feed.
+    const live = this.configuredLiveAssets();
     for (let i = 0; i < live.length; i += 4) {
       await Promise.all(live.slice(i, i + 4).map(async (a) => {
         try {

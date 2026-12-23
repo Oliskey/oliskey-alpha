@@ -1,7 +1,7 @@
 // One shared WebSocket to the backend price stream, with auto-reconnect. Its state (connected or not) drives the
 // offline screens: live prices and trading need this connection.
 import { AppState } from 'react-native';
-import { WS_URL } from './api';
+import { WS_URL, wakeBackend } from './api';
 import { PREVIEW } from './preview';
 
 type Tick = { type: 'tick'; asset: string; price: number; ts: number };
@@ -15,6 +15,8 @@ const momentumListeners = new Map<string, Set<(m: Momentum) => void>>();
 const eventListeners = new Set<(e: ServerEvent) => void>();
 
 let socket: WebSocket | null = null;
+let openingAfterWake = false;
+let connectGeneration = 0;
 let authToken: string | null = null;
 let retry = 0;
 let closedByUs = false;
@@ -66,30 +68,46 @@ function send(msg: object) {
 function connect() {
   if (PREVIEW) return;   // screens-only build: no server to connect to
   closedByUs = false;
-  socket = new WebSocket(WS_URL);
-  socket.onopen = () => {
-    retry = 0;
-    lastMessageAt = Date.now();
-    setConnected(true);
-    if (authToken) send({ type: 'auth', token: authToken });
-    const assets = new Set([...tickListeners.keys(), ...momentumListeners.keys()]);
-    for (const asset of assets) send({ type: 'subscribe', asset });
-    if (wasDown) { wasDown = false; resumed(); }   // ticks were missed while it was closed
-  };
-  socket.onmessage = (e) => {
-    lastMessageAt = Date.now();
-    const msg = JSON.parse(String(e.data));
-    if (msg.type === 'tick') tickListeners.get(msg.asset)?.forEach((fn) => fn(msg));
-    else if (msg.type === 'momentum') momentumListeners.get(msg.asset)?.forEach((fn) => fn(msg));
-    else if (msg.type === 'trade_closed' || msg.type === 'trade_opened' || msg.type === 'task_completed' || msg.type === 'order_update' || msg.type === 'notification') eventListeners.forEach((fn) => fn(msg));
-  };
-  socket.onclose = () => {
-    socket = null;
+  if (socket || openingAfterWake) return;
+
+  // Wake the Render service before opening the live stream. A sleeping backend
+  // cannot accept a WebSocket handshake; retry after the shared health check wakes it.
+  const generation = ++connectGeneration;
+  openingAfterWake = true;
+  void wakeBackend().then(() => {
+    if (closedByUs || generation !== connectGeneration) return;
+    socket = new WebSocket(WS_URL);
+    socket.onopen = () => {
+      retry = 0;
+      lastMessageAt = Date.now();
+      setConnected(true);
+      if (authToken) send({ type: 'auth', token: authToken });
+      const assets = new Set([...tickListeners.keys(), ...momentumListeners.keys()]);
+      for (const asset of assets) send({ type: 'subscribe', asset });
+      if (wasDown) { wasDown = false; resumed(); }   // ticks were missed while it was closed
+    };
+    socket.onmessage = (e) => {
+      lastMessageAt = Date.now();
+      const msg = JSON.parse(String(e.data));
+      if (msg.type === 'tick') tickListeners.get(msg.asset)?.forEach((fn) => fn(msg));
+      else if (msg.type === 'momentum') momentumListeners.get(msg.asset)?.forEach((fn) => fn(msg));
+      else if (msg.type === 'trade_closed' || msg.type === 'trade_opened' || msg.type === 'task_completed' || msg.type === 'order_update' || msg.type === 'notification') eventListeners.forEach((fn) => fn(msg));
+    };
+    socket.onclose = () => {
+      socket = null;
+      wasDown = true;
+      setConnected(false);
+      if (closedByUs) return;
+      retryTimer = setTimeout(connect, Math.min(1000 * 2 ** retry++, 15000));
+    };
+  }).catch(() => {
+    if (closedByUs || generation !== connectGeneration) return;
     wasDown = true;
     setConnected(false);
-    if (closedByUs) return;
     retryTimer = setTimeout(connect, Math.min(1000 * 2 ** retry++, 15000));
-  };
+  }).finally(() => {
+    if (generation === connectGeneration) openingAfterWake = false;
+  });
 }
 
 function ensure() {
@@ -128,6 +146,11 @@ export function subscribeEvents(fn: (e: ServerEvent) => void) {
 
 export function closeStream() {
   closedByUs = true;
+  connectGeneration++;
+  openingAfterWake = false;
+  if (retryTimer) clearTimeout(retryTimer);
+  retryTimer = null;
   socket?.close();
   socket = null;
+  setConnected(false);
 }

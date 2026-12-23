@@ -6,6 +6,7 @@ Stored in intel.ideas with asset_class 'crypto_ft'. It has no stop or target: a 
 from __future__ import annotations
 
 import json
+import os
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
@@ -314,6 +315,10 @@ def market_now(candles: dict[str, pd.DataFrame]) -> dict[str, dict[str, float]]:
 
 def _long_reading(symbol: str, df: pd.DataFrame) -> dict[str, float] | None:
     """The long view for a coin's newest minute. None if it cannot be read for real, so that coin waits."""
+    # Free Render has no persistent history disk. Do not repeatedly open missing
+    # history files or pretend that long-window features are available.
+    if os.environ.get("INTEL_HEAVY_JOBS", "on") == "off":
+        return None
     try:
         h = _holders.get(symbol)
         if h is None:
@@ -336,8 +341,12 @@ def read_market() -> dict:
     """The latest real candles and features for every live coin, read once and shared by both models. Coins that did not answer are
     left out. Fixed Time never trained on the other 12 coins, so they get no coin number, exactly as they were tested (run_harder_test.py)."""
     fng = _kept("fear", FEAR_EVERY_SEC, lab.fear_greed)
-    with ThreadPoolExecutor(6) as pool:   # all 17 inside the minute
-        fetched = [x for x in pool.map(_fetch, ALL_COINS) if x]
+    # The small production host only follows the owner's configured spot markets.
+    # The larger research universe remains available when INTEL_LIVE_COINS is not set.
+    configured = [s.strip().upper() for s in os.environ.get("INTEL_LIVE_COINS", "").split(",") if s.strip()]
+    live_coins = {s: ALL_COINS[s] for s in configured if s in ALL_COINS} if configured else ALL_COINS
+    with ThreadPoolExecutor(max_workers=min(2, max(1, len(live_coins)))) as pool:
+        fetched = [x for x in pool.map(_fetch, live_coins) if x]
     trained = list(lab.COINS)
     frames, btc = {}, None
     together = market_now({sym: df for sym, df, _ in fetched if len(df) >= HISTORY})

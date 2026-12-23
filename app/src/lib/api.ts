@@ -34,9 +34,69 @@ export const OUTCOME_UNKNOWN = 'OUTCOME_UNKNOWN';
 /** A one-time key for an action that must not happen twice; the server answers a repeated key with the first result. */
 export const newActionKey = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
 
+// Render's free web service may sleep when it receives no traffic. Probe /health before
+// the first real API call so the user's action is not lost while the service boots.
+// All callers share one wake-up cycle; once healthy, the result is cached briefly.
+const HEALTH_CACHE_MS = 10_000;
+const HEALTH_REQUEST_TIMEOUT_MS = 8_000;
+const WAKE_MAX_WAIT_MS = 120_000;
+const WAKE_RETRY_DELAY_MS = 2_000;
+let backendReadyUntil = 0;
+let wakingBackend: Promise<void> | null = null;
+
+const wait = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
+
+export async function wakeBackend(): Promise<void> {
+  if (PREVIEW) return;
+  if (Date.now() < backendReadyUntil) return;
+  if (wakingBackend) return wakingBackend;
+
+  wakingBackend = (async () => {
+    const startedAt = Date.now();
+    let lastError: unknown = null;
+    while (Date.now() - startedAt < WAKE_MAX_WAIT_MS) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), HEALTH_REQUEST_TIMEOUT_MS);
+      try {
+        const response = await fetch(API_URL + '/health', {
+          method: 'GET',
+          signal: controller.signal,
+          headers: { 'cache-control': 'no-cache' },
+        });
+        if (response.ok) {
+          backendReadyUntil = Date.now() + HEALTH_CACHE_MS;
+          return;
+        }
+        lastError = new Error(`Health check returned HTTP ${response.status}`);
+        // A 4xx usually means the health route is wrong, not that Render is waking.
+        if (response.status >= 400 && response.status < 500) break;
+      } catch (error) {
+        lastError = error;
+      } finally {
+        clearTimeout(timer);
+      }
+      await wait(WAKE_RETRY_DELAY_MS);
+    }
+    throw new ApiError(
+      'The server is waking up but is not ready yet. Please wait a moment and try again.',
+      0,
+      'BACKEND_WAKE_TIMEOUT',
+      { reason: lastError instanceof Error ? lastError.message : 'Health check did not become ready' },
+    );
+  })();
+
+  try {
+    await wakingBackend;
+  } finally {
+    wakingBackend = null;
+  }
+}
+
 export async function api<T>(path: string, init: { method?: string; body?: unknown; idempotencyKey?: string; timeoutMs?: number } = {}): Promise<T> {
   if (PREVIEW) throw new ApiError(PREVIEW_MESSAGE, 0);
   const method = init.method ?? 'GET';
+  // Wake a sleeping Render service before sending the user's actual request.
+  await wakeBackend();
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), init.timeoutMs ?? TIMEOUT_MS);
   let res: Response;

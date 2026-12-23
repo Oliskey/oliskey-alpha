@@ -207,7 +207,10 @@ export class PriceEngine extends EventEmitter {
   async loadLongLive(now = Date.now()) {
     const until = now - CANDLE_HISTORY_MS - 1;
     const failed = [];
-    const live = [...this.assets.values()].filter((a) => a.feed);
+    // Long-history research is limited to the configured live-trading coins on small hosts. Other live
+    // markets keep their normal live feed and recent candles, without a costly six-month backfill.
+    const longHistorySymbols = new Set((process.env.INTEL_LIVE_COINS || '').split(',').map((s) => s.trim().toUpperCase()).filter(Boolean));
+    const live = [...this.assets.values()].filter((a) => a.feed && (!longHistorySymbols.size || longHistorySymbols.has(a.feed.toUpperCase())));
     const loadOne = async (a) => {
       // Download from the first missing 15 m candle: either 6 months back, or the end of the unbroken run of
       // candles the snapshot already holds from that point.
@@ -222,8 +225,9 @@ export class PriceEngine extends EventEmitter {
       const klines = await fetchKlines(a.feed, '15m', from, until);
       this.mergeLong(a, klines.map((k) => [k.t, ...[k.o, k.h, k.l, k.c].map((v) => this.round(a, v))]));
     };
-    for (let i = 0; i < live.length; i += 2) {
-      await Promise.all(live.slice(i, i + 2).map((a) => loadOne(a).catch((err) => { failed.push(a.id); console.error('6-month history', a.id, err.message); })));
+    // One historical download at a time avoids Binance bursts and reduces peak memory on the 512 MB host.
+    for (const a of live) {
+      await loadOne(a).catch((err) => { failed.push(a.id); console.error('6-month history', a.id, err.message); });
     }
     if (failed.length && !this.longRetried) {
       this.longRetried = true;

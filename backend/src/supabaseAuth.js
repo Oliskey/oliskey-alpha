@@ -7,14 +7,29 @@ const url = (path) => `${String(process.env.SUPABASE_URL).replace(/\/$/, '')}/au
 const key = () => process.env.SUPABASE_SERVICE_ROLE_KEY;
 const headers = (bearer = key()) => ({ apikey: key(), authorization: `Bearer ${bearer}`, 'content-type': 'application/json' });
 
-/** The new account's id. `null` if the email is already taken. */
+/** Find an existing Supabase Auth user by email (used to repair a missing Neon mirror). */
+export async function findUserByEmail(email) {
+  const wanted = String(email).trim().toLowerCase();
+  for (let page = 1; page <= 50; page++) {
+    const res = await fetch(url(`/admin/users?page=${page}&per_page=100`), { headers: headers() });
+    if (!res.ok) throw new Error(`Supabase user lookup failed: ${res.status}`);
+    const payload = await res.json();
+    const users = Array.isArray(payload) ? payload : (payload.users ?? []);
+    const found = users.find((u) => String(u.email ?? '').toLowerCase() === wanted);
+    if (found?.id) return { id: found.id, email: found.email, fullName: found.user_metadata?.full_name ?? null };
+    if (users.length < 100) break;
+  }
+  return null;
+}
+
+/** The new account's id. If the email already exists, return that user's id. */
 export async function createUser({ email, password, fullName }) {
   const res = await fetch(url('/admin/users'), {
     method: 'POST', headers: headers(),
     // emails are not confirmed by a link yet, the same as local sign-up: admins are never made from an email, and demo credits have no value
     body: JSON.stringify({ email, password, email_confirm: true, user_metadata: { full_name: fullName } }),
   });
-  if (res.status === 422 || res.status === 409) return null;
+  if (res.status === 422 || res.status === 409) return (await findUserByEmail(email))?.id ?? null;
   if (!res.ok) throw new Error(`Supabase sign-up failed: ${res.status}`);
   return (await res.json()).id;
 }
@@ -37,7 +52,7 @@ export async function userFromToken(token) {
   const res = await fetch(url('/user'), { headers: headers(String(token)) });
   if (!res.ok) return null;
   const u = await res.json();
-  return u?.id && u?.email ? { id: u.id, email: u.email } : null;
+  return u?.id && u?.email ? { id: u.id, email: u.email, fullName: u.user_metadata?.full_name ?? null } : null;
 }
 
 /** Asks Supabase to email a reset link that comes back to redirectTo. Says nothing about whether the email has an account. */

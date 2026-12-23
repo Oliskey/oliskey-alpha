@@ -27,7 +27,15 @@ authRouter.post('/register', async (req, res) => {
     if (usingSupabase()) {
       const id = await createUser({ email, password, fullName });
       if (!id) return res.status(409).json({ error: 'An account with this email already exists.' });
-      rows = [{ id, email }];
+      // Supabase Auth owns passwords and Google OAuth; Neon owns the application profile and wallets.
+      // Mirroring the identity row here fires the same database signup trigger as local auth.
+      ({ rows } = await pool.query(
+        `insert into auth.users (id, email, raw_user_meta_data)
+         values ($1, $2, jsonb_build_object('full_name', $3::text))
+         on conflict (id) do update set email = excluded.email, raw_user_meta_data = excluded.raw_user_meta_data
+         returning id, email`,
+        [id, email, fullName],
+      ));
     } else {
       ({ rows } = await pool.query(
         `insert into auth.users (email, encrypted_password, raw_user_meta_data)
@@ -69,8 +77,17 @@ authRouter.get('/config', (req, res) => {
   // back to the site the person started on, only if it is one of ours
   const own = `${req.protocol}://${req.get('host')}`;
   const from = String(req.query.from ?? '');
-  const allowed = (process.env.ALLOWED_ORIGINS || '').split(',').map((s) => s.trim());
-  res.json({ googleUrl: on ? googleSignInUrl(`${allowed.includes(from) ? from : own}/`) : null });
+  const allowed = [
+    ...(process.env.ALLOWED_ORIGINS || '').split(',').map((s) => s.trim()),
+    'https://oliskey-alpha-k64vi29l4-oliskeylee.vercel.app',
+    'https://oliskey-alpha-git-alpha-neon-v2-oliskeylee.vercel.app',
+    'https://oliskey-alpha.vercel.app',
+    'https://oliskey-alpha-oliskeylee.vercel.app',
+    'https://oliskey-alpha-git-main-oliskeylee.vercel.app',
+    'https://alpha.oliskey.com',
+  ];
+  const isOliskeyVercelPreview = /^https:\/\/oliskey-alpha-[a-z0-9]+-oliskeylee\.vercel\.app$/.test(from);
+  res.json({ googleUrl: on ? googleSignInUrl(`${allowed.includes(from) || isOliskeyVercelPreview ? from : own}/`) : null });
 });
 
 // Back from Google: Supabase gave the browser a token. It is only trusted once Supabase confirms whose it is.
@@ -78,6 +95,13 @@ authRouter.post('/oauth', async (req, res) => {
   if (!usingSupabase()) return res.status(404).json({ error: 'Not available.' });
   const who = await userFromToken(String(req.body?.accessToken ?? ''));
   if (!who) return res.status(401).json({ error: 'Google sign-in did not complete. Please try again.' });
+  // First-time Google users also need a Neon identity row so the profile/wallet trigger can run.
+  await pool.query(
+    `insert into auth.users (id, email, raw_user_meta_data)
+     values ($1, $2, jsonb_build_object('full_name', $3::text))
+     on conflict (id) do update set email = excluded.email`,
+    [who.id, who.email, who.fullName ?? ''],
+  );
   const { rows } = await pool.query(
     `select u.id, u.email, p.is_admin, exists (select 1 from admin_mfa m where m.user_id = u.id and m.enabled_at is not null) as mfa
      from auth.users u left join profiles p on p.id = u.id where u.id = $1`, [who.id]);

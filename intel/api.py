@@ -132,7 +132,8 @@ def due(mark: Path, every: int) -> bool:
 
 async def daily_loop() -> None:
     if not HEAVY_JOBS:
-        await asyncio.to_thread(seed_history)
+        # Small or diskless hosts must not start the multi-year, all-coin history download.
+        # The Node spot engine independently loads the configured live-trading markets.
         return
     while True:
         try:

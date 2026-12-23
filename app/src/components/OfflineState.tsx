@@ -5,6 +5,7 @@ import { Animated, Easing, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CloudOff, Lock } from 'lucide-react-native';
 import { useConnection, type Connection } from '@/hooks/useConnection';
+import { subscribeBackendWake } from '@/lib/api';
 import { colors, font, createStyles, veil } from '@/theme';
 import { glass } from '@/ui/glass';
 import { Logo } from '@/ui/Logo';
@@ -78,17 +79,21 @@ function ConnectionCard({ state }: { state: Connection }) {
 export function OfflineBanner() {
   const state = useConnection();
   const insets = useSafeAreaInsets();
-  const show = state === 'offline' || state === 'preview';
+  const [waking, setWaking] = useState(false);
+  useEffect(() => subscribeBackendWake(setWaking), []);
+  const show = waking || state === 'offline' || state === 'preview';
   const [h] = useState(() => new Animated.Value(show ? 1 : 0));
   useEffect(() => {
     Animated.timing(h, { toValue: show ? 1 : 0, duration: prefersReducedMotion() ? 0 : 280, easing: Easing.bezier(0.32, 0.72, 0, 1), useNativeDriver: false }).start();
   }, [show, h]);
   const full = 30 + insets.top;
+  const label = waking ? 'Waking server…' : state === 'preview' ? 'Preview' : 'Offline';
+  const detail = waking ? 'Starting the server. Your request will continue automatically.' : state === 'preview' ? 'server not connected' : 'showing what was already loaded';
   return (
     <Animated.View style={[styles.strip, { height: h.interpolate({ inputRange: [0, 1], outputRange: [0, full] }), paddingTop: insets.top }]} accessibilityRole="alert">
       <CloudOff size={14} color={colors.demo} />
-      <Txt style={{ fontSize: 12, fontFamily: font.semibold }}>{state === 'preview' ? 'Preview' : 'Offline'}</Txt>
-      <Txt style={{ fontSize: 12, color: colors.muted }} numberOfLines={1}>{state === 'preview' ? 'server not connected' : 'showing what was already loaded'}</Txt>
+      <Txt style={{ fontSize: 12, fontFamily: font.semibold }}>{label}</Txt>
+      <Txt style={{ fontSize: 12, color: colors.muted }} numberOfLines={1}>{detail}</Txt>
     </Animated.View>
   );
 }

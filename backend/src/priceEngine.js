@@ -203,8 +203,9 @@ export class PriceEngine extends EventEmitter {
     let todo = live;
     for (let round = 0; round < 3 && todo.length; round++) {
       const failed = [];
-      for (let i = 0; i < todo.length; i += 4) {
-        await Promise.all(todo.slice(i, i + 4).map((a) => loadOne(a).catch((err) => { failed.push(a); console.error('history', a.id, err.message); })));
+      for (let i = 0; i < todo.length; i += 2) {
+        await Promise.all(todo.slice(i, i + 2).map((a) => loadOne(a).catch((err) => { failed.push(a); console.error('history', a.id, err.message); })));
+        if (i + 2 < todo.length) await new Promise((r) => setTimeout(r, 250));
       }
       todo = failed;
       if (todo.length && round < 2) await new Promise((r) => { setTimeout(r, 3000); });
@@ -327,10 +328,11 @@ export class PriceEngine extends EventEmitter {
   }
 
   async refreshZones(now = Date.now()) {
-    // Only the configured spot-trading coins need the fresh 1-minute corridor feed.
-    const live = this.configuredLiveAssets();
-    for (let i = 0; i < live.length; i += 4) {
-      await Promise.all(live.slice(i, i + 4).map(async (a) => {
+    // InZone is available on every live crypto market, not only the AI's BTC/ETH spot markets.
+    // Refresh in small batches so the free Render host does not burst Binance's REST limit.
+    const live = [...this.assets.values()].filter((a) => a.feed);
+    for (let i = 0; i < live.length; i += 2) {
+      await Promise.all(live.slice(i, i + 2).map(async (a) => {
         try {
           const finished = (await fetchKlines(a.feed, '1m', now - 243 * 60_000, now)).filter((k) => k.t + 60_000 <= now).slice(-241);
           if (finished.length) this.zoneCandles.set(a.id, { closes: finished.map((k) => k.c), lastAt: finished[finished.length - 1].t + 60_000 });
@@ -338,6 +340,7 @@ export class PriceEngine extends EventEmitter {
           console.error('corridor candles', a.id, err.message);   // too old soon means no corridor, so no InZone trade on this market
         }
       }));
+      if (i + 2 < live.length) await new Promise((r) => setTimeout(r, 250));
     }
   }
 
